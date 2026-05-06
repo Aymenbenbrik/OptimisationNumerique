@@ -1,0 +1,207 @@
+% =========================================================
+% TP3 — Attention et Transformers (correction enseignant)
+% Module Optimisation numérique — Chapitre 3
+% Auteur : Aymen Ben Brik (aymen.benbrik@esprit.tn)
+% Esprit School of Business
+% =========================================================
+\documentclass[a4paper,11pt]{article}
+
+\newcommand{\TPnumero}{TP3 -- Correction}
+\input{../../preamble/td-tp-preamble.tex}
+
+\title{TP3 : Attention et Transformers from scratch\\
+\large \emph{Correction enseignant}}
+\author{\auteurNom\\\auteurEmail\\\auteurInstitution}
+\date{\anneeUniversitaire}
+
+\begin{document}
+\maketitle
+
+\noindent\emph{Le code de référence complet est dans
+\texttt{correction.py} ; ce document donne les valeurs analytiques
+attendues et les commentaires pédagogiques.}
+
+% =========================================================
+\setcounter{excounter}{0}
+\begin{exercise}[Self-attention from scratch et exemple chiffré $3 \times 3$]\end{exercise}
+
+\begin{corrige}
+\textbf{(1)} Le code de référence est dans \texttt{correction.py}
+(fonctions \texttt{softmax} et \texttt{scaled\_dot\_product\_attention}).
+
+\textbf{(2)} Sur l'exemple chiffré du polycopié, on retrouve
+\emph{exactement} :
+\[
+  A \approx
+  \begin{pmatrix}
+    0{.}4011 & 0{.}1978 & 0{.}4011 \\
+    0{.}1978 & 0{.}4011 & 0{.}4011 \\
+    0{.}2483 & 0{.}2483 & 0{.}5035
+  \end{pmatrix},
+  \qquad
+  Z \approx
+  \begin{pmatrix}
+    6{.}017 & 3{.}983 \\
+    3{.}983 & 6{.}017 \\
+    5{.}000 & 5{.}000
+  \end{pmatrix}.
+\]
+(Petits écarts au troisième chiffre dus à la précision flottante.)
+
+\textbf{(3)} \texttt{A.sum(axis=-1)} donne $(1, 1, 1)$ à
+$\sim 10^{-16}$ près (précision IEEE 754).
+
+\smallskip
+\noindent\textbf{Lecture pédagogique.} La 3\ieme{} requête
+$\vQ_3 = (1, 1)$ est \og{}symétrique\fg{} dans les deux directions,
+elle a donc autant d'attention sur les clés $\vK_1 = (1,0)$ et
+$\vK_2 = (0,1)$, et plus d'attention sur $\vK_3 = (1,1)$. La sortie
+$Z_3 = (5, 5)$ est exactement $\vV_3$, ce qui est cohérent avec ce
+\og{}auto-renforcement\fg{}.
+\end{corrige}
+
+% =========================================================
+\begin{exercise}[Justification empirique du $1/\sqrt{d_k}$]\end{exercise}
+
+\begin{corrige}
+\textbf{(1)} Sur $N = 10^4$ tirages :
+
+\noindent
+\begin{tabular}{rcc}
+\toprule
+$d_k$ & $\widehat{\mathrm{Var}}[\vq^{\!\top}\vk]$ & $\widehat{\mathrm{Var}}[\vq^{\!\top}\vk / \sqrt{d_k}]$ \\
+\midrule
+$1$    & $\approx 1$    & $\approx 1$ \\
+$4$    & $\approx 4$    & $\approx 1$ \\
+$16$   & $\approx 16$   & $\approx 1$ \\
+$64$   & $\approx 64$   & $\approx 1$ \\
+$256$  & $\approx 256$  & $\approx 1$ \\
+$1024$ & $\approx 1024$ & $\approx 1$ \\
+\bottomrule
+\end{tabular}
+
+\textbf{(2)} En log-log, la première courbe est une droite de pente
+exactement $1$ (puisque $\mathrm{Var} = d_k$), la seconde est plate
+à hauteur $\log_{10}(1) = 0$. Voir \texttt{tp3\_ex2\_variance.png}.
+
+\textbf{(3)} Sans division, les scores valent typiquement $\pm 16$
+pour $d_k = 256$. Le softmax sature : un score domine et reçoit un
+poids $\sim 0{.}99$, les autres $\sim 0{.}001$. Avec division par
+$\sqrt{256} = 16$, les scores sont de l'ordre de $\pm 1$ et le softmax
+donne une distribution \emph{plus uniforme} et plus exploitable par
+la rétropropagation.
+\end{corrige}
+
+% =========================================================
+\begin{exercise}[Masque causal]\end{exercise}
+
+\begin{corrige}
+\textbf{(1)} \texttt{causal\_mask(n) = np.triu(np.ones((n, n)), k=1) * (-1e9)}.
+
+\textbf{(2)--(3)} Avec mask causal de taille $5$, la matrice $A$
+obtenue est triangulaire inférieure :
+\[
+  A \approx
+  \begin{pmatrix}
+    1{.}000 & 0     & 0     & 0     & 0 \\
+    \cdot   & \cdot & 0     & 0     & 0 \\
+    \cdot   & \cdot & \cdot & 0     & 0 \\
+    \cdot   & \cdot & \cdot & \cdot & 0 \\
+    \cdot   & \cdot & \cdot & \cdot & \cdot
+  \end{pmatrix},
+\]
+où chaque ligne $i$ somme à $1$ et n'a de poids non nuls que sur les
+colonnes $j \leq i$. La première ligne vaut exactement
+$(1, 0, 0, 0, 0)$ : la première position ne voit qu'elle-même.
+
+\textbf{(4)} La visualisation \texttt{tp3\_ex3\_causal\_mask.png} montre
+la structure triangulaire avec le triangle supérieur strictement
+nul, comme attendu.
+\end{corrige}
+
+% =========================================================
+\begin{exercise}[Multi-Head Attention from scratch]\end{exercise}
+
+\begin{corrige}
+\textbf{(1)} Pseudocode de référence :
+\begin{lstlisting}
+def split_heads(x, H):  # (n, d) -> (H, n, d_k)
+    n, d = x.shape
+    return x.reshape(n, H, d // H).transpose(1, 0, 2)
+
+def multi_head_attention(x, H, W_Q, W_K, W_V, W_O, mask=None):
+    Q = x @ W_Q; K = x @ W_K; V = x @ W_V
+    Qh, Kh, Vh = split_heads(Q, H), split_heads(K, H), split_heads(V, H)
+    Zh = np.zeros_like(Qh); Ah = np.zeros((H, x.shape[0], x.shape[0]))
+    for h in range(H):
+        Zh[h], Ah[h] = scaled_dot_product_attention(Qh[h], Kh[h], Vh[h], mask)
+    Z = Zh.transpose(1, 0, 2).reshape(x.shape[0], -1)  # concat
+    return Z @ W_O, Ah
+\end{lstlisting}
+
+\textbf{(2)} Avec $n = 4$, $d = 8$, $H = 2$, $d_k = 4$ :
+$Z$ est de forme $(4, 8)$, $A$ de forme $(2, 4, 4)$, chaque ligne de
+$A_h$ somme à $1$ (vérifié à $10^{-12}$ près).
+
+\textbf{(3)} Avec mask causal, $A_h$ est triangulaire inférieure pour
+chaque tête $h$, comme à l'exercice 3.
+\end{corrige}
+
+% =========================================================
+\begin{exercise}[Bloc Transformer minimal]\end{exercise}
+
+\begin{corrige}
+\textbf{(1)} \texttt{layer\_norm} : on prend la moyenne et la variance
+\emph{sur le dernier axe} :
+\begin{lstlisting}
+def layer_norm(x, gamma, beta, eps=1e-6):
+    mu = x.mean(axis=-1, keepdims=True)
+    sig2 = x.var(axis=-1, keepdims=True)
+    return (x - mu) / np.sqrt(sig2 + eps) * gamma + beta
+\end{lstlisting}
+
+\textbf{(2)} \texttt{ffn} avec ReLU :
+\begin{lstlisting}
+def ffn(x, W1, b1, W2, b2):
+    return np.maximum(0.0, x @ W1 + b1) @ W2 + b2
+\end{lstlisting}
+
+\textbf{(3)} \texttt{transformer\_block} :
+\begin{lstlisting}
+def transformer_block(x, params, H):
+    z, _ = multi_head_attention(x, H,
+        params["WQ"], params["WK"], params["WV"], params["WO"])
+    h = layer_norm(x + z, params["g1"], params["b1"])
+    f = ffn(h, params["W1"], params["bf1"], params["W2"], params["bf2"])
+    return layer_norm(h + f, params["g2"], params["b2"])
+\end{lstlisting}
+Test : avec $n = 4$, $d = 8$, $H = 2$, $d_{ff} = 32$, la sortie a bien
+la forme $(4, 8)$.
+
+\textbf{(4)} Avec $\gamma = 1$, $\beta = 0$ et un vecteur centré-réduit :
+moyenne $0$ et variance $1$ sur le dernier axe (à $\varepsilon$ près
+introduit par la division). Vérifié dans \texttt{correction.py}.
+\end{corrige}
+
+% =========================================================
+\begin{exercise}[Bonus : LSTM $+$ self-attention]\end{exercise}
+
+\begin{corrige}
+Comportement attendu sur 20 epochs :
+\begin{itemize}
+  \item \textbf{LSTM seul} : converge bien sur cette série pseudo-périodique,
+        \texttt{val\_mse} $\sim 10^{-2}$.
+  \item \textbf{LSTM $+$ Attention()} : convergence souvent plus
+        rapide, $\sim 10\%$ d'amélioration de \texttt{val\_mse}.
+  \item \textbf{LSTM $+$ MHA} : performance comparable au précédent
+        ; le bénéfice principal est la \emph{visualisation} : on voit
+        sur la matrice $A$ que le modèle prête plus d'attention aux
+        lags pertinents (typiquement le dernier point pour la tendance,
+        un point à environ $L/2$ pour la basse fréquence).
+\end{itemize}
+La visualisation des poids $\alpha$ donne une lecture
+\emph{interprétable} du modèle, ce qui est l'un des grands intérêts
+pratiques de l'attention.
+\end{corrige}
+
+\end{document}

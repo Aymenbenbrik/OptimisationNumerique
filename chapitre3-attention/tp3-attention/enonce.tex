@@ -1,0 +1,206 @@
+% =========================================================
+% TP3 — Attention et Transformers (énoncé étudiant)
+% Module Optimisation numérique — Chapitre 3
+% Auteur : Aymen Ben Brik (aymen.benbrik@esprit.tn)
+% Esprit School of Business
+% =========================================================
+\documentclass[a4paper,11pt]{article}
+
+\newcommand{\TPnumero}{TP3 -- Attention et Transformers}
+\input{../../preamble/td-tp-preamble.tex}
+
+\title{TP3 : Attention et Transformers from scratch\\
+\large Self-attention $\cdot$ MHA $\cdot$ mini-Transformer block}
+\author{\auteurNom\\\auteurEmail\\\auteurInstitution}
+\date{\anneeUniversitaire}
+
+\begin{document}
+\maketitle
+
+\section*{Objectifs}
+\begin{itemize}
+  \item Implémenter en NumPy l'attention \emph{scaled dot-product} et
+        reproduire numériquement l'exemple chiffré $3 \times 3$ du
+        polycopié.
+  \item Vérifier empiriquement (Monte-Carlo) la justification du
+        facteur $1/\sqrt{d_k}$.
+  \item Appliquer un masque causal et vérifier que la softmax annule
+        bien les positions futures.
+  \item Implémenter un \emph{Multi-Head Attention} et un
+        bloc Transformer minimal en NumPy.
+  \item (Bonus) Construire un modèle LSTM $+$ self-attention en Keras
+        pour la prédiction de série temporelle, et visualiser les
+        poids $\alpha$.
+\end{itemize}
+
+\section*{Cadre}
+\begin{itemize}
+  \item Langage : Python 3, dépendances : \texttt{numpy},
+        \texttt{matplotlib}, optionnel \texttt{tensorflow}.
+  \item Reproductibilité : \texttt{numpy.random.seed(42)}.
+  \item Toutes les implémentations \emph{from scratch} : aucune
+        dépendance \texttt{torch} ou \texttt{tf.keras.layers.MultiHeadAttention}.
+        Pour l'exercice 6 (bonus) on autorise les couches Keras.
+\end{itemize}
+
+% =========================================================
+\begin{exercise}[Self-attention from scratch et exemple chiffré $3 \times 3$]
+\textbf{(1)} Implémenter
+\begin{lstlisting}
+def softmax(x, axis=-1):
+    x = x - x.max(axis=axis, keepdims=True)  # stabilité numérique
+    e = np.exp(x)
+    return e / e.sum(axis=axis, keepdims=True)
+
+def scaled_dot_product_attention(Q, K, V, mask=None):
+    """Renvoie (Z, A) où Z = A V, A = softmax((QK^T + mask)/sqrt(d_k))."""
+\end{lstlisting}
+La fonction doit accepter un \texttt{mask} optionnel de mêmes
+dimensions que $Q K^{\!\top}$ (avec $0$ aux positions autorisées et
+$-\infty$ -- en pratique \texttt{-1e9} -- aux positions interdites).
+
+\textbf{(2)} Reproduire l'exemple du polycopié :
+\[
+  \vQ = \vK = \begin{pmatrix} 1 & 0 \\ 0 & 1 \\ 1 & 1 \end{pmatrix},
+  \quad
+  \vV = \begin{pmatrix} 10 & 0 \\ 0 & 10 \\ 5 & 5 \end{pmatrix}.
+\]
+Vérifier que la matrice d'attention $A$ satisfait
+$A_{1, :} \approx (0{.}4011,\, 0{.}1978,\, 0{.}4011)$ et
+$A_{3, :} \approx (0{.}2483,\, 0{.}2483,\, 0{.}5035)$, et que
+$Z_{1, :} \approx (6{.}017,\, 3{.}983)$.
+
+\textbf{(3)} Vérifier que chaque ligne de $A$ somme bien à $1$ (à
+$10^{-12}$ près).
+\end{exercise}
+
+% =========================================================
+\begin{exercise}[Justification empirique du $1/\sqrt{d_k}$]
+On veut vérifier la proposition du polycopié : pour $\vq, \vk \in \R^{d_k}$
+de composantes i.i.d.\ $\mathcal{N}(0, 1)$, on a
+$\mathrm{Var}[\vq^{\!\top}\vk] = d_k$.
+
+\textbf{(1)} Pour chaque $d_k \in \{1, 4, 16, 64, 256, 1024\}$ et
+$N = 10^4$ échantillons, calculer empiriquement
+$\widehat{\mathrm{Var}}\bigl[\vq^{\!\top}\vk\bigr]$ et
+$\widehat{\mathrm{Var}}\bigl[\vq^{\!\top}\vk / \sqrt{d_k}\bigr]$.
+
+\textbf{(2)} Tracer ces deux quantités en fonction de $d_k$ (en log-log).
+La première doit croître linéairement (pente $1$), la seconde rester
+proche de $1$.
+
+\textbf{(3)} Pour $d_k = 256$ et $\vq, \vk_1, \dots, \vk_5$ aléatoires,
+calculer les scores $s_i = \vq^{\!\top}\vk_i$ \emph{sans} division puis
+\emph{avec} division par $\sqrt{d_k}$. Comparer
+$\softmax(s)$ dans les deux cas. Que constatez-vous ?
+\end{exercise}
+
+% =========================================================
+\begin{exercise}[Masque causal]
+\textbf{(1)} Implémenter \texttt{causal\_mask(n)} qui renvoie une matrice
+$M \in \R^{n \times n}$ avec $M_{ij} = 0$ si $j \leq i$ et $M_{ij} = -10^9$
+sinon.
+
+\textbf{(2)} Pour $n = 5$, $d_k = d_v = 4$, $\vQ = \vK = \vV \sim \mathcal{N}(0, 1)$,
+appliquer \texttt{scaled\_dot\_product\_attention(Q, K, V, mask=causal\_mask(5))}.
+
+\textbf{(3)} Vérifier que la matrice $A$ est \emph{triangulaire
+inférieure} : $A_{ij} = 0$ pour $j > i$, à $10^{-9}$ près. Afficher $A$
+arrondie à 3 décimales.
+
+\textbf{(4)} Tracer la matrice $A$ avec \texttt{plt.imshow} pour
+visualiser la structure triangulaire.
+\end{exercise}
+
+% =========================================================
+\begin{exercise}[Multi-Head Attention from scratch]
+On reprend les notations du cours : $H$ têtes, $d_k = d_v = d / H$.
+On part d'un tenseur $\vx \in \R^{n \times d}$.
+
+\textbf{(1)} Implémenter
+\begin{lstlisting}
+def multi_head_attention(x, H, W_Q, W_K, W_V, W_O, mask=None):
+    """
+    x : (n, d)
+    W_Q, W_K, W_V : (d, d) matrices
+    W_O : (d, d) matrice de projection finale
+    Renvoie Z (n, d) et A (H, n, n).
+    """
+\end{lstlisting}
+Procédure :
+\begin{enumerate}
+  \item Calculer $Q = x\, W_Q$, $K = x\, W_K$, $V = x\, W_V$ (shape $(n, d)$).
+  \item \emph{Reshape} en $(n, H, d_k)$ puis transposer en $(H, n, d_k)$.
+  \item Appliquer \texttt{scaled\_dot\_product\_attention} \emph{tête par tête}.
+  \item Concaténer les sorties en $(n, d)$ et appliquer $W_O$.
+\end{enumerate}
+
+\textbf{(2)} Tester avec $n = 4$, $d = 8$, $H = 2$ (donc $d_k = 4$),
+matrices initialisées aléatoirement. Vérifier que $Z$ a bien la forme
+$(4, 8)$ et $A$ la forme $(2, 4, 4)$, et que chaque ligne de $A_h$ somme à $1$.
+
+\textbf{(3)} Vérifier qu'avec un mask causal, $A_h$ est triangulaire
+inférieure pour chaque tête $h$.
+\end{exercise}
+
+% =========================================================
+\begin{exercise}[Bloc Transformer minimal]
+On veut implémenter un bloc encodeur Transformer minimal :
+\[
+  \vx \xrightarrow{\;\MHA\;} \cdot \xrightarrow{\;\text{Add\&Norm}\;}
+  \cdot \xrightarrow{\;\FFN\;} \cdot \xrightarrow{\;\text{Add\&Norm}\;} Y.
+\]
+
+\textbf{(1)} Implémenter \texttt{layer\_norm(x, gamma, beta, eps=1e-6)} avec
+\[
+  \LN(\vx) = \frac{\vx - \mu}{\sqrt{\sigma^2 + \varepsilon}} \odot \gamma + \beta,
+\]
+où la moyenne et la variance sont prises sur le \emph{dernier axe}
+(features).
+
+\textbf{(2)} Implémenter \texttt{ffn(x, W1, b1, W2, b2)} qui calcule
+$\sigma(\vx W_1 + \vb_1) W_2 + \vb_2$ avec $\sigma = \mathrm{ReLU}$.
+
+\textbf{(3)} Implémenter \texttt{transformer\_block(x, params)} qui
+enchaîne MHA, Add\&Norm, FFN, Add\&Norm, en utilisant les fonctions des
+exercices 4 et 5. Tester avec $n = 4$, $d = 8$, $H = 2$, $d_{ff} = 32$.
+Vérifier que la sortie $Y$ a la forme $(4, 8)$.
+
+\textbf{(4)} Vérifier (par calcul) que $\LN$ a bien moyenne $\beta$ et
+variance $\gamma^2$ sur le dernier axe (lorsque $\beta = 0$, $\gamma = 1$,
+on obtient moyenne $0$ et variance $1$).
+\end{exercise}
+
+% =========================================================
+\begin{exercise}[Bonus : LSTM $+$ self-attention sur série temporelle]
+(\emph{Nécessite TensorFlow.})
+
+\textbf{(1)} Générer la série
+$s_t = \sin(0{.}02\, t) + 0{.}3 \sin(0{.}1\, t) + 0{.}1\, \varepsilon_t$
+pour $t = 0, \dots, 1499$, avec $\varepsilon_t \sim \mathcal{N}(0,1)$.
+Construire des fenêtres de longueur $L = 32$.
+
+\textbf{(2)} Comparer trois modèles Keras :
+\begin{itemize}
+  \item \texttt{LSTM(64)} seul $\to$ Dense(1).
+  \item \texttt{LSTM(64, return\_sequences=True)} $\to$
+        \texttt{Attention()([h, h])} $\to$ Dense(1) sur le dernier pas.
+  \item \texttt{LSTM(64, return\_sequences=True)} $\to$
+        \texttt{MultiHeadAttention(num\_heads=4, key\_dim=16)}
+        $\to$ Dense(1).
+\end{itemize}
+Tracer les \texttt{val\_loss} sur 20 epochs.
+
+\textbf{(3)} Pour le modèle MHA, extraire les poids d'attention
+$A \in \R^{H \times L \times L}$ sur 5 fenêtres du test set et les
+visualiser avec \texttt{plt.imshow}. Que voit-on ?
+\end{exercise}
+
+\bigskip
+\begin{attention}
+Implémentez les exercices 1 à 5 en NumPy \emph{uniquement}. L'exercice 6
+peut être exécuté sur Google Colab si TensorFlow n'est pas disponible
+localement.
+\end{attention}
+
+\end{document}
