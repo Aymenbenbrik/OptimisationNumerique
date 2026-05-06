@@ -58,6 +58,11 @@ Thumbs.db
 **/tp*_ex*.pdf
 
 # =========================
+# Artefacts pandoc (vérification de la fiche)
+# =========================
+Fiche Module/check.md
+
+# =========================
 # Build / sortie
 # =========================
 _build_test/*.pdf

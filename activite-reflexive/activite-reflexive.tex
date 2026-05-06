@@ -1,0 +1,140 @@
+% =========================================================
+% Activité réflexive — Module Optimisation numérique
+% Auteur : Aymen Ben Brik (aymen.benbrik@esprit.tn)
+% Esprit School of Business
+% =========================================================
+\documentclass[a4paper,11pt]{article}
+
+\newcommand{\TPnumero}{Activité réflexive}
+\newcommand{\macrosPath}{../preamble/macros.tex}
+\input{../preamble/td-tp-preamble.tex}
+
+\title{Activité réflexive de fin de module\\
+\large \moduleNom\ -- auto-évaluation guidée}
+\author{\auteurNom\\\auteurEmail\\\auteurInstitution}
+\date{\anneeUniversitaire}
+
+\begin{document}
+\maketitle
+
+\section*{Consignes}
+
+Cette activité \emph{non notée} a pour but de vous aider à :
+\begin{itemize}
+  \item identifier les notions du module que vous maîtrisez et celles
+        à renforcer ;
+  \item formaliser ce que vous retenez des trois chapitres ;
+  \item planifier votre révision pour l'examen final et le projet
+        intégrateur.
+\end{itemize}
+
+\noindent
+Prenez environ \textbf{30 minutes} pour répondre par écrit (à la main
+ou en LaTeX). Soyez sincère : ce document n'est pas évalué, son intérêt
+est dans l'effort métacognitif que vous y investissez.
+
+% =========================================================
+\begin{question}[1. Auto-positionnement par chapitre]
+Pour chaque chapitre, attribuez-vous une note de \emph{maîtrise
+ressentie} de $1$ (très flou) à $5$ (je peux l'expliquer à un camarade)
+et justifiez en une phrase.
+
+\medskip
+\begin{tabular}{lcl}
+\toprule
+\textbf{Chapitre}             & \textbf{Note 1--5} & \textbf{Justification (une phrase)} \\
+\midrule
+Ch.1 -- Optimiseurs           & \rule{1cm}{0.4pt} & \dotfill                 \\
+Ch.2 -- RNN/GRU/LSTM          & \rule{1cm}{0.4pt} & \dotfill                 \\
+Ch.3 -- Attention/Transformers & \rule{1cm}{0.4pt} & \dotfill                 \\
+\bottomrule
+\end{tabular}
+\end{question}
+
+% =========================================================
+\begin{question}[2. La notion la plus difficile et pourquoi]
+Identifiez la notion qui vous a semblé la plus \emph{difficile} dans le
+module. Décrivez :
+\begin{itemize}
+  \item ce qui rend cette notion difficile pour vous (calcul, intuition,
+        formalisation, lien avec le code\dots) ;
+  \item une stratégie concrète pour la travailler la semaine prochaine
+        (revoir tel exemple, refaire tel TP, dessiner un schéma, etc.).
+\end{itemize}
+\end{question}
+
+% =========================================================
+\begin{question}[3. Schéma à main levée d'un Transformer block]
+Sans regarder le polycopié, dessinez à main levée le schéma d'un
+\emph{bloc Transformer encodeur} en faisant apparaître :
+\[
+  \vx \;\to\; \MHA \;\to\; \text{Add\&Norm} \;\to\; \FFN \;\to\; \text{Add\&Norm} \;\to\; Y.
+\]
+Indiquez les flèches résiduelles. Ensuite, comparez avec la
+section~\ref{sec:transformer-block} du polycopié et corrigez les
+éventuelles erreurs.
+\end{question}
+
+% =========================================================
+\begin{question}[4. Calcul mental rapide]
+\textbf{(a)} Combien de paramètres a une cellule \texttt{LSTM(128)} qui
+prend en entrée des vecteurs de dimension $50$ ? Justifiez.
+
+\textbf{(b)} Une fonction quadratique $\loss(\vx) = \tfrac{1}{2}(x_1^2
++ a\, x_2^2)$ avec $a = 100$ est-elle bien ou mal conditionnée ? Quel
+pas $\lr$ maximal garantit la convergence de \emph{Batch GD} sur cette
+fonction ? Pourquoi Momentum ou Adam aident-ils ici ?
+
+\textbf{(c)} Pour $d_k = 64$ et des vecteurs $\vq, \vk$ i.i.d.\
+$\mathcal{N}(0,1)$, quelle est la variance attendue du score
+$\vq^{\!\top}\vk$ ? Et celle de $\vq^{\!\top}\vk / \sqrt{d_k}$ ?
+\end{question}
+
+% =========================================================
+\begin{question}[5. Implémentation : du papier au code]
+Choisissez \emph{une} formule mathématique du module et expliquez :
+\begin{itemize}
+  \item comment vous l'avez \emph{implémentée} dans un TP
+        (en NumPy ou Keras) ;
+  \item un piège ou une erreur que vous avez rencontrés
+        (\emph{shape}, broadcasting, indexation, normalisation\dots) ;
+  \item comment vous l'avez résolu(e).
+\end{itemize}
+Cette question vise à exercer la \emph{translation maths $\leftrightarrow$ code},
+qui est l'une des compétences clés du module.
+\end{question}
+
+% =========================================================
+\begin{question}[6. Lien entre les trois chapitres]
+En 5--10 lignes, expliquez pourquoi ces trois chapitres sont rassemblés
+dans un même module. Quel est le \emph{fil conducteur} ? Que perdrait-on
+à étudier l'un sans les autres ?
+
+\medskip
+\textit{Indice :} pensez au rôle de l'EWMA (Ch.1) qui apparaît à
+nouveau dans Momentum / RMSProp / Adam, à la limite des LSTM (Ch.2)
+qui motive l'attention (Ch.3), et à l'optimiseur AdamW (Ch.1) qui
+entraîne les Transformers (Ch.3).
+\end{question}
+
+% =========================================================
+\begin{question}[7. Plan d'action personnel]
+Listez \emph{trois} actions concrètes que vous allez réaliser \emph{cette
+semaine} pour consolider votre apprentissage du module :
+\begin{enumerate}
+  \item \dotfill
+  \item \dotfill
+  \item \dotfill
+\end{enumerate}
+Une action concrète a un verbe d'action (\emph{revoir}, \emph{coder},
+\emph{refaire}, \emph{schématiser}\dots), un objet précis et un
+\emph{timing} (quand le ferez-vous ?).
+\end{question}
+
+\bigskip
+\noindent\textit{Bonne réflexion. Cette activité ne sera pas relevée :
+elle est pour vous.}\par\medskip
+\hfill\auteurNom\par
+\hfill\auteurEmail\par
+
+\end{document}
