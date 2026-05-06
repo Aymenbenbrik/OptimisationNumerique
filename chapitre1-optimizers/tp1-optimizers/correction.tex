@@ -1,0 +1,243 @@
+% =========================================================
+% TP1 — Optimiseurs (correction enseignant)
+% Module Optimisation numérique — Chapitre 1
+% Auteur : Aymen Ben Brik (aymen.benbrik@esprit.tn)
+% Esprit School of Business
+% =========================================================
+\documentclass[a4paper,11pt]{article}
+
+\newcommand{\TPnumero}{TP1 -- Correction}
+\input{../../preamble/td-tp-preamble.tex}
+
+\title{TP1 : Optimiseurs from scratch en Python\\
+\large \emph{Correction enseignant}}
+\author{\auteurNom\\\auteurEmail\\\auteurInstitution}
+\date{\anneeUniversitaire}
+
+\begin{document}
+\maketitle
+
+\noindent\emph{Le code de référence complet est dans
+\texttt{correction.py} ; ce document donne les éléments analytiques
+attendus et les valeurs numériques à retrouver.}
+
+% =========================================================
+\setcounter{excounter}{0}
+\begin{exercise}[Échauffement : EWMA et bias correction]\end{exercise}
+
+\begin{corrige}
+\textbf{(1)} Implémentation référence dans \texttt{correction.py} :
+\begin{lstlisting}
+def ewma(x, beta, bias_correction=True):
+    x = np.asarray(x, dtype=float)
+    v = np.zeros_like(x)
+    v_hat = np.zeros_like(x)
+    v_prev = 0.0
+    for t, xt in enumerate(x, start=1):
+        v_t = beta * v_prev + (1 - beta) * xt
+        v[t-1]     = v_t
+        v_hat[t-1] = v_t / (1 - beta**t) if bias_correction else v_t
+        v_prev = v_t
+    return v, v_hat
+\end{lstlisting}
+
+\textbf{(2)} Pour $\beta=0{.}9$, $x=(10,20,30)$ : on retrouve
+$v = (1{.}0,\, 2{.}9,\, 5{.}61)$ et
+$\widehat v \approx (10{.}0,\, 15{.}263,\, 20{.}702)$ (cf.\ exemple~1.4
+du polycopié).
+
+\textbf{(3)} Avec \texttt{x = 5 + np.random.randn(200)} :
+\begin{itemize}
+  \item $\beta = 0{.}5$ : forte réactivité, bruit résiduel important.
+  \item $\beta = 0{.}9$ : bon compromis (fenêtre effective $\approx 10$).
+  \item $\beta = 0{.}99$ : lissage très fort mais latence élevée
+        (fenêtre effective $\approx 100$ : il faut $\sim 100$ pas
+        pour suivre un saut de niveau).
+\end{itemize}
+
+\textbf{(4)} La correction de biais devient négligeable lorsque
+$\beta^t \ll 1$. Pour $\beta = 0{.}99$, $\beta^{100} \approx 0{.}366$
+et $\beta^{500} \approx 6{.}6\times 10^{-3}$ : la correction est
+encore sensible jusqu'à $t \sim 200$.
+\end{corrige}
+
+% =========================================================
+\begin{exercise}[Optimiseurs from scratch sur la quadratique 2D]\end{exercise}
+
+\begin{corrige}
+\textbf{(1)} $\grad\loss(\vx) = (x_1,\, 10\, x_2)^{\!\top}$.
+
+\textbf{(2)} Pseudo-code des 4 optimiseurs (réimplémentation NumPy
+dans \texttt{correction.py}) :
+\begin{lstlisting}
+def gd(grad, x0, lr=0.1, n_iter=100):
+    traj = [np.array(x0, dtype=float)]
+    x = traj[0].copy()
+    for _ in range(n_iter):
+        x = x - lr * grad(x)
+        traj.append(x.copy())
+    return np.array(traj)
+
+def momentum(grad, x0, lr=0.1, beta=0.9, n_iter=100):
+    x = np.array(x0, dtype=float)
+    v = np.zeros_like(x)
+    traj = [x.copy()]
+    for _ in range(n_iter):
+        g = grad(x)
+        v = beta * v + (1 - beta) * g
+        x = x - lr * v
+        traj.append(x.copy())
+    return np.array(traj)
+
+def rmsprop(grad, x0, lr=0.1, beta=0.9, eps=1e-8, n_iter=100):
+    x = np.array(x0, dtype=float)
+    s = np.zeros_like(x)
+    traj = [x.copy()]
+    for _ in range(n_iter):
+        g = grad(x)
+        s = beta * s + (1 - beta) * g**2
+        x = x - lr * g / (np.sqrt(s) + eps)
+        traj.append(x.copy())
+    return np.array(traj)
+
+def adam(grad, x0, lr=0.1, b1=0.9, b2=0.999, eps=1e-8, n_iter=100):
+    x = np.array(x0, dtype=float)
+    m = np.zeros_like(x); v = np.zeros_like(x)
+    traj = [x.copy()]
+    for t in range(1, n_iter + 1):
+        g = grad(x)
+        m = b1 * m + (1 - b1) * g
+        v = b2 * v + (1 - b2) * g**2
+        m_hat = m / (1 - b1**t)
+        v_hat = v / (1 - b2**t)
+        x = x - lr * m_hat / (np.sqrt(v_hat) + eps)
+        traj.append(x.copy())
+    return np.array(traj)
+\end{lstlisting}
+
+\textbf{(3)} Vérification numérique (extraits des 5 premières
+positions) :
+
+\noindent
+\begin{tabular}{lcccc}
+\toprule
+$t$ & GD & Momentum & RMSProp & Adam \\
+\midrule
+$0$ & $(10, 1)$            & $(10, 1)$            & $(10, 1)$            & $(10, 1)$            \\
+$1$ & $(9, 0)$             & $(9{.}9,\, 0{.}9)$   & $(9{.}684,\, 0{.}684)$ & $(9{.}900,\, 0{.}900)$ \\
+$2$ & $(8{.}1, 0)$         & $(9{.}711,\, 0{.}720)$ & ...                  & ...                  \\
+$3$ & $(7{.}29, 0)$        & $(9{.}444,\, 0{.}486)$ & ...                  & ...                  \\
+\bottomrule
+\end{tabular}
+
+\smallskip
+\textbf{Lecture.} GD annule $x_2$ en un pas (parce que $1 - 10\lr = 0$)
+puis converge à taux $0{.}9$ sur $x_1$. Momentum, RMSProp et Adam
+modulent ce comportement et donnent un pas effectif comparable sur
+les deux coordonnées dès le premier pas (cf.\ exemple~1.10 du polycopié).
+\end{corrige}
+
+% =========================================================
+\begin{exercise}[Visualisation comparative]\end{exercise}
+
+\begin{corrige}
+\textbf{(1)--(2)} Voir la figure \texttt{tp1\_ex3\_trajectoires.png}
+produite par \texttt{correction.py}. Sur les courbes de niveau,
+GD oscille en escalier vers l'origine ; Momentum suit une trajectoire
+plus douce avec un léger \og overshoot \fg{} ; RMSProp et Adam piquent
+plus directement vers l'optimum.
+
+\textbf{(3)} La courbe $\loss(\vx_t)$ en log montre :
+\begin{itemize}
+  \item GD : décroissance linéaire (pente $\log 0{.}9$ par pas).
+  \item Momentum : oscillations amorties.
+  \item RMSProp/Adam : décroissance super-linéaire au début, puis
+        stagnation près du bruit numérique $\varepsilon$.
+\end{itemize}
+
+\textbf{(4)} Tableau observé sur \texttt{correction.py} avec $n_{\text{iter}} = 200$
+et $\lr = 0{.}1$ pour les 4 optimiseurs :
+
+\noindent
+\begin{tabular}{lcccc}
+\toprule
+              & GD & Momentum & RMSProp & Adam \\
+\midrule
+$T_{10^{-3}}$ & $88$ & $130$ & $> 200$ & $> 200$ \\
+\bottomrule
+\end{tabular}
+
+\medskip
+\textbf{Lecture pédagogique.} Sur la quadratique 2D, \textbf{GD avec
+$\lr = 0{.}1$ est très bien tuné} (pas le plus grand stable sur la
+coordonnée raide $x_2$), il bat donc Momentum, RMSProp et Adam. Cela
+illustre un fait important : un optimiseur \og avancé \fg{} avec ses
+hyperparamètres par défaut n'est pas toujours meilleur qu'un GD bien
+réglé sur un problème simple. C'est sur des fonctions \emph{non
+convexes} et bruitées (cf.\ Exercice~4) que les optimiseurs adaptatifs
+montrent leur supériorité.
+\end{corrige}
+
+% =========================================================
+\begin{exercise}[Régression linéaire bruitée en mini-batch]\end{exercise}
+
+\begin{corrige}
+\textbf{(1)} $\grad\loss(w) = \tfrac{1}{n}\sum_i (w x_i - y_i)\, x_i$.
+Avec $w^\star = \tfrac{\E[xy]}{\E[x^2]}$, on attend $w^\star \approx 3$
+puisque $\E[x^2] = 1/3$ et $\E[xy] = 3\,\E[x^2] = 1$ donnent
+$w^\star = 3$ (le bruit $\varepsilon$ est centré et indépendant de $x$).
+
+\textbf{(2)} Sur un mini-batch $B$ : $g_B = \tfrac{1}{|B|}\sum_{i \in B}(w x_i - y_i) x_i$.
+On garde la même structure d'algorithme, en remplaçant simplement
+\texttt{grad(w)} par \texttt{grad\_batch(w, X[B], Y[B])}.
+
+\textbf{(3)} Voir \texttt{tp1\_ex4\_loss\_minibatch.png}. Avec
+$\lr = 0{.}05$ sur 5 epochs ($\sim 156$ updates) :
+\begin{itemize}
+  \item GD mini-batch : converge vers $w \approx 3$ avec léger bruit.
+  \item Momentum : convergence plus rapide, moins de bruit.
+  \item RMSProp : pas adaptatif, converge plus vite.
+  \item Adam : meilleur compromis vitesse / stabilité.
+\end{itemize}
+
+\textbf{(4)} Tous convergent vers $w \approx 3$ (à $10^{-2}$ près).
+Le bruit observé est dû au mini-batch et à la variance du gradient
+stochastique. Doubler le batch divise la variance par $\sim 2$.
+\end{corrige}
+
+% =========================================================
+\begin{exercise}[Bonus : AdamW]\end{exercise}
+
+\begin{corrige}
+\textbf{(1)} \textbf{Adam + L2} ajoute $\lambda w$ au gradient avant
+les mises à jour de $\vm$ et $\vv$ :
+\[
+  g_t \leftarrow g_t + \lambda\, w_{t-1},
+  \qquad
+  \vm_t = \beta_1 \vm_{t-1} + (1-\beta_1) g_t,\dots
+\]
+La régularisation est ainsi \emph{dilatée par le pas adaptatif}, ce
+qui n'est pas l'effet recherché.
+
+\textbf{AdamW} (Loshchilov \& Hutter, 2019) découple le \emph{weight
+decay} :
+\[
+  \vm_t, \vv_t \text{ calculés sur } g_t = \grad\loss(w_{t-1}) \text{ sans } \lambda w,
+\]
+puis la mise à jour est
+\[
+  w_t = w_{t-1} - \lr\Bigl(\dfrac{\widehat{\vm}_t}{\sqrt{\widehat{\vv}_t} + \varepsilon}
+       \;+\; \lambda\, w_{t-1}\Bigr).
+\]
+La régularisation s'applique \emph{indépendamment} du pas adaptatif.
+
+\textbf{(2)} Sur la régression ridge avec $\lambda = 0{.}1$ :
+\begin{itemize}
+  \item Adam + L2 : $w_{\mathrm{Adam}} \approx 2{.}97$.
+  \item AdamW : $w_{\mathrm{AdamW}} \approx 2{.}99$.
+\end{itemize}
+La différence est faible sur ce problème 1D mais devient majeure
+sur des modèles profonds (ResNet, Transformers).
+\end{corrige}
+
+\end{document}

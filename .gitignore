@@ -52,6 +52,12 @@ Thumbs.db
 *.bak
 
 # =========================
+# Sorties Python (figures générées par les TPs)
+# =========================
+**/tp*_ex*.png
+**/tp*_ex*.pdf
+
+# =========================
 # Build / sortie
 # =========================
 _build_test/*.pdf

@@ -1,0 +1,120 @@
+% =========================================================
+% Préambule TDs/TPs — Module Optimisation numérique
+% Classe article + fancyhdr + tcolorbox + listings
+% Auteur : Aymen Ben Brik (aymen.benbrik@esprit.tn)
+% Esprit School of Business
+%
+% À inclure depuis chaque chapitreX/tpY/{enonce,correction}.tex via :
+%   \input{../../preamble/td-tp-preamble.tex}
+% APRÈS la ligne \documentclass[a4paper,11pt]{article}.
+% =========================================================
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{amsmath, amssymb, amsthm, mathtools, bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{colortbl}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, calc, shapes, fit, backgrounds, matrix}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+\usepackage{geometry}
+\geometry{a4paper, margin=2cm, headheight=15pt}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+
+% --- Couleurs ---
+\definecolor{espritBlue}{RGB}{30, 60, 110}
+\definecolor{espritAccent}{RGB}{200, 80, 30}
+\definecolor{boxEx}{RGB}{30, 60, 110}
+\definecolor{boxQ}{RGB}{180, 120, 0}
+\definecolor{boxC}{RGB}{30, 100, 60}
+\definecolor{boxAtt}{RGB}{200, 80, 30}
+
+% --- Listings Python ---
+\definecolor{codebg}{RGB}{248,248,248}
+\definecolor{codeframe}{RGB}{220,220,220}
+\definecolor{keyword}{RGB}{0,82,155}
+\definecolor{comment}{RGB}{88,110,117}
+\definecolor{string}{RGB}{133,153,0}
+
+\lstdefinestyle{pythonstyle}{
+  language=Python,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{keyword}\bfseries,
+  commentstyle=\color{comment}\itshape,
+  stringstyle=\color{string},
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  frameround=tttt,
+  breaklines=true,
+  showstringspaces=false,
+  tabsize=2,
+  literate=
+    {é}{{\'e}}1 {è}{{\`e}}1 {ê}{{\^e}}1 {ë}{{\"e}}1
+    {à}{{\`a}}1 {â}{{\^a}}1 {î}{{\^i}}1 {ï}{{\"i}}1
+    {ô}{{\^o}}1 {ö}{{\"o}}1 {ù}{{\`u}}1 {û}{{\^u}}1
+    {ü}{{\"u}}1 {ç}{{\c{c}}}1 {²}{{$^2$}}1 {³}{{$^3$}}1
+    {°}{{${}^\circ$}}1
+    {α}{{$\alpha$}}1 {β}{{$\beta$}}1 {γ}{{$\gamma$}}1
+    {δ}{{$\delta$}}1 {θ}{{$\theta$}}1 {λ}{{$\lambda$}}1
+    {μ}{{$\mu$}}1 {σ}{{$\sigma$}}1 {ε}{{$\varepsilon$}}1
+    {η}{{$\eta$}}1 {ρ}{{$\rho$}}1 {τ}{{$\tau$}}1
+    {∇}{{$\nabla$}}1 {→}{{$\rightarrow$}}1
+    {≤}{{$\leq$}}1 {≥}{{$\geq$}}1 {≈}{{$\approx$}}1
+}
+\lstset{style=pythonstyle}
+
+% --- Macros communes ---
+\input{../../preamble/macros.tex}
+
+% --- Compteur d'exercices ---
+\newcounter{excounter}
+\renewcommand{\theexcounter}{\arabic{excounter}}
+
+\newtcolorbox[use counter=excounter]{exercise}[1][]{
+  enhanced, breakable,
+  colback=boxEx!5, colframe=boxEx, fonttitle=\bfseries,
+  title={Exercice~\theexcounter\ifstrempty{#1}{}{ -- #1}},
+  arc=2pt, boxrule=0.6pt
+}
+\newtcolorbox{question}[1][]{
+  enhanced, breakable,
+  colback=boxQ!5, colframe=boxQ, fonttitle=\bfseries,
+  title={Question\ifstrempty{#1}{}{ -- #1}},
+  arc=2pt, boxrule=0.5pt
+}
+\newtcolorbox{corrige}[1][]{
+  enhanced, breakable,
+  colback=boxC!5, colframe=boxC, fonttitle=\bfseries,
+  title={Corrigé\ifstrempty{#1}{}{ -- #1}},
+  arc=2pt, boxrule=0.5pt
+}
+\newtcolorbox{attention}[1][]{
+  enhanced, breakable,
+  colback=boxAtt!5, colframe=boxAtt, fonttitle=\bfseries,
+  title={Attention\ifstrempty{#1}{}{ -- #1}},
+  arc=2pt, boxrule=0.5pt
+}
+
+% --- En-têtes / pieds ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\textsc{\moduleNom} -- \auteurNom}
+\fancyhead[R]{\TPnumero}
+\fancyfoot[C]{\thepage}
+\fancyfoot[L]{\auteurInstitution}
+\fancyfoot[R]{\auteurEmail}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.2pt}
+
+% --- Placeholder à redéfinir dans chaque énoncé/correction ---
+\providecommand{\TPnumero}{TP}

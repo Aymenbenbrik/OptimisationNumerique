@@ -1,0 +1,173 @@
+% =========================================================
+% TP1 — Optimiseurs (énoncé étudiant)
+% Module Optimisation numérique — Chapitre 1
+% Auteur : Aymen Ben Brik (aymen.benbrik@esprit.tn)
+% Esprit School of Business
+% =========================================================
+\documentclass[a4paper,11pt]{article}
+
+\newcommand{\TPnumero}{TP1 -- Optimiseurs}
+\input{../../preamble/td-tp-preamble.tex}
+
+\title{TP1 : Optimiseurs from scratch en Python\\
+\large Moving Average $\cdot$ EWMA $\cdot$ GD $\cdot$ Momentum $\cdot$ RMSProp $\cdot$ Adam}
+\author{\auteurNom\\\auteurEmail\\\auteurInstitution}
+\date{\anneeUniversitaire}
+
+\begin{document}
+\maketitle
+
+\section*{Objectifs}
+\begin{itemize}
+  \item Implémenter en Python (NumPy uniquement) les algorithmes
+        EWMA, GD, Momentum, RMSProp et Adam.
+  \item Reproduire numériquement les exemples du cours et vérifier
+        les valeurs chiffrées.
+  \item Comparer expérimentalement les optimiseurs sur (i) une
+        quadratique 2D mal conditionnée et (ii) une régression
+        linéaire bruitée en mini-batch.
+  \item Visualiser les trajectoires d'optimisation sur les courbes
+        de niveau.
+\end{itemize}
+
+\section*{Cadre}
+\begin{itemize}
+  \item Langage : Python 3, dépendances : \texttt{numpy}, \texttt{matplotlib}.
+  \item Reproductibilité : \texttt{numpy.random.seed(42)}.
+  \item Le canevas \texttt{seed.py} contient les signatures de
+        fonctions à compléter et le code de visualisation déjà
+        fourni.
+  \item Rendu attendu : un fichier \texttt{tp1\_<nom>.py} et un
+        court rapport (PDF, 2--3 pages) avec les figures et
+        l'interprétation.
+\end{itemize}
+
+% =========================================================
+\begin{exercise}[Échauffement : EWMA et bias correction]
+On rappelle :
+\[
+  v_t = \beta\, v_{t-1} + (1-\beta)\, x_t,\qquad
+  \widehat v_t = v_t / (1-\beta^{t}).
+\]
+\textbf{(1)} Implémenter une fonction
+\begin{lstlisting}
+def ewma(x, beta, bias_correction=True):
+    """Renvoie deux numpy arrays (v, v_hat) de même longueur que x."""
+\end{lstlisting}
+qui calcule la suite $v_t$ et sa version corrigée $\widehat v_t$.
+
+\textbf{(2)} Reproduire le tableau du cours pour $\beta = 0{.}9$ et
+$x = (10, 20, 30)$. Vérifier que vous trouvez bien
+$v_3 = 5{.}61$ et $\widehat v_3 \approx 20{.}70$.
+
+\textbf{(3)} Sur le signal bruité $x_t = 5 + \mathcal{N}(0, 1)$ pour
+$t = 1, \dots, 200$, tracer sur la même figure :
+\begin{itemize}
+  \item le signal $x$ (en gris),
+  \item la moyenne théorique $\mu = 5$ (ligne pointillée),
+  \item $v_t$ pour $\beta \in \{0{.}5,\, 0{.}9,\, 0{.}99\}$.
+\end{itemize}
+Commenter le compromis \emph{lissage / latence}.
+
+\textbf{(4)} Sur la même série, comparer $v_t$ et $\widehat v_t$ pour
+$\beta = 0{.}99$. À partir de quel $t$ la correction devient-elle
+négligeable ?
+\end{exercise}
+
+% =========================================================
+\begin{exercise}[Optimiseurs from scratch sur la quadratique 2D]
+On considère
+\[
+  \loss(\vx) = \tfrac{1}{2}\bigl(x_1^2 + 10\, x_2^2\bigr),
+  \qquad \vx_0 = (10, 1)^{\!\top}.
+\]
+
+\textbf{(1)} Calculer analytiquement $\grad\loss(\vx)$ et l'implémenter
+en \texttt{grad\_quad(x)} (renvoie un \texttt{ndarray} de forme \texttt{(2,)}).
+
+\textbf{(2)} Implémenter \emph{from scratch} (sans utiliser
+\texttt{torch.optim} ni \texttt{tf.keras.optimizers}) les quatre
+optimiseurs vus en cours, avec les signatures :
+\begin{lstlisting}
+def gd(grad, x0, lr=0.1, n_iter=100): ...
+def momentum(grad, x0, lr=0.1, beta=0.9, n_iter=100): ...
+def rmsprop(grad, x0, lr=0.1, beta=0.9, eps=1e-8, n_iter=100): ...
+def adam(grad, x0, lr=0.1, b1=0.9, b2=0.999, eps=1e-8, n_iter=100): ...
+\end{lstlisting}
+Chaque fonction doit renvoyer un tableau \texttt{traj} de forme
+\texttt{(n\_iter+1, 2)} contenant les positions $\vx_0, \vx_1, \dots, \vx_{n_{\mathrm{iter}}}$.
+
+\textbf{(3)} Pour chacun des 4 optimiseurs, afficher les 5 premières
+positions et vérifier numériquement que vous retrouvez les valeurs du
+cours :
+\begin{itemize}
+  \item GD avec $\lr = 0{.}1$ : $\vx_1 = (9, 0)$, $\vx_2 = (8{.}1, 0)$, $\vx_3 = (7{.}29, 0)$.
+  \item Momentum avec $\lr = 0{.}1$, $\beta = 0{.}9$ : $\vx_1 = (9{.}9,\, 0{.}9)$, $\vx_3 \approx (9{.}444,\, 0{.}486)$.
+  \item Adam avec $\lr = 0{.}1$ : $\vx_1 \approx (9{.}9,\, 0{.}9)$.
+\end{itemize}
+\end{exercise}
+
+% =========================================================
+\begin{exercise}[Visualisation comparative]
+\textbf{(1)} Tracer les courbes de niveau de $\loss$ sur le rectangle
+$[-1, 11] \times [-1{.}5, 1{.}5]$ (10 niveaux logarithmiques).
+
+\textbf{(2)} Sur la même figure, superposer les trajectoires des 4
+optimiseurs (couleurs différentes, légende). On utilisera $\lr = 0{.}1$
+pour GD/Momentum/RMSProp/Adam et $n\_iter = 60$.
+
+\textbf{(3)} Tracer en parallèle l'évolution de $\loss(\vx_t)$ en
+échelle log sur les 60 itérations.
+
+\textbf{(4)} Compter le nombre minimal d'itérations $T_\varepsilon$ pour
+atteindre $\norm{\vx_t} < 10^{-3}$. Remplir le tableau :
+\[
+\begin{array}{lcccc}
+\toprule
+              & \text{GD} & \text{Momentum} & \text{RMSProp} & \text{Adam} \\
+\midrule
+T_{10^{-3}}  & ?         & ?               & ?              & ? \\
+\bottomrule
+\end{array}
+\]
+\end{exercise}
+
+% =========================================================
+\begin{exercise}[Régression linéaire bruitée en mini-batch]
+On tire $n = 1000$ points : $x_i \sim \mathcal{U}(-1, 1)$,
+$y_i = 3 x_i + \varepsilon_i$ avec $\varepsilon_i \sim \mathcal{N}(0, 0{.}1)$.
+On cherche $w \in \R$ minimisant
+$\loss(w) = \tfrac{1}{2n}\sum_i (w x_i - y_i)^2$.
+
+\textbf{(1)} Calculer $\grad\loss(w)$ analytiquement.
+
+\textbf{(2)} Adapter les 4 optimiseurs pour utiliser des mini-batchs
+de taille $b = 32$ (le gradient devient celui calculé sur le
+mini-batch). On mélangera les indices à chaque epoch.
+
+\textbf{(3)} Lancer chaque optimiseur sur 5 epochs avec $\lr = 0{.}05$.
+Tracer la \emph{loss train} (calculée sur tout le dataset) à la fin
+de chaque epoch pour chacun des 4 optimiseurs.
+
+\textbf{(4)} Que vaut $w$ après convergence ? Discuter le bruit observé
+sur la loss et l'effet de la taille du batch.
+\end{exercise}
+
+% =========================================================
+\begin{exercise}[Bonus : AdamW]
+\textbf{(1)} Donner les formules d'AdamW (Loshchilov \& Hutter, 2019),
+en précisant la différence avec Adam $+$ régularisation L2.
+
+\textbf{(2)} Appliquer Adam et AdamW sur la régression
+\emph{ridge} $\loss(w) = \tfrac{1}{2n}\sum_i (w x_i - y_i)^2 + \tfrac{\lambda}{2} w^2$
+avec $\lambda = 0{.}1$. Comparer le $w$ final.
+\end{exercise}
+
+\bigskip
+\begin{attention}
+Le rendu doit être \emph{reproductible} : seed fixée à $42$ en début de
+script et toutes les figures sauvegardées en PNG/PDF avec un nom
+explicite (\texttt{tp1\_ex2\_trajectoires.png}, etc.).
+\end{attention}
+
+\end{document}
