@@ -1,0 +1,507 @@
+% =========================================================
+% Chapitre 2 — Réseaux de neurones récurrents (RNN, GRU, LSTM)
+% Module : Optimisation numérique
+% Auteur : Aymen Ben Brik (aymen.benbrik@esprit.tn)
+% Esprit School of Business
+%
+% Ce fichier contient le CONTENU du chapitre, sans préambule.
+% Il est inclus :
+%   - par polycopie/polycopie.tex (polycopié final),
+%   - par chapitre2-rnn/chapitre-standalone.tex (build chapitre seul).
+% =========================================================
+
+\chapter{Réseaux de neurones récurrents}
+\label{ch:rnn}
+
+\section*{Introduction}
+\addcontentsline{toc}{section}{Introduction}
+
+Les réseaux de neurones \emph{feed-forward} (ANN, MLP, CNN) prennent en
+entrée un objet de \emph{taille fixe} (un vecteur, une image) et
+produisent une sortie de taille fixe. Or de nombreux signaux
+(textes, séries temporelles, audio, vidéo, signaux physiologiques) sont
+naturellement des \emph{séquences} de longueur variable, où l'ordre des
+éléments porte une information cruciale. Pour les traiter, il faut un
+modèle \emph{récurrent} qui maintient un état interne $\vh_t$ résumant
+\og{}le passé de la séquence vu jusqu'à $t$\fg{} et qui partage ses
+paramètres entre les différentes étapes temporelles.
+
+\medskip
+Ce chapitre présente :
+\begin{enumerate}
+  \item les limites des ANN classiques sur les séquences ;
+  \item l'architecture RNN \emph{vanilla} (Elman, 1990) ;
+  \item le calcul du nombre de paramètres ;
+  \item les limites du RNN (gradients qui disparaissent ou explosent) ;
+  \item les solutions envisageables ;
+  \item l'architecture GRU (Cho \emph{et al.}, 2014) et son nombre de paramètres ;
+  \item l'architecture LSTM (Hochreiter \& Schmidhuber, 1997) et son
+        nombre de paramètres.
+\end{enumerate}
+
+% =========================================================
+\section{Limites des ANN sur les séquences}
+\label{sec:ann-limits}
+
+Soit une séquence d'entrée $(\vx_1, \vx_2, \dots, \vx_T)$ avec
+$\vx_t \in \R^{n_x}$. Trois approches naïves avec un ANN classique
+posent problème.
+
+\paragraph{(A) Concaténation.} Empiler $\vx_1, \dots, \vx_T$ en un
+seul vecteur $\R^{T \cdot n_x}$ et appliquer un MLP. Trois inconvénients :
+\begin{enumerate}
+  \item $T$ doit être \emph{fixe} alors que les séquences réelles ont des
+        longueurs variables.
+  \item Le nombre de paramètres explose : si $n_x = 10\,000$ (vocabulaire
+        d'un texte) et $T = 50$ mots, la couche d'entrée a déjà
+        $5 \cdot 10^5$ entrées par neurone caché.
+  \item Pas de \emph{partage de poids} entre $t$ et $t+1$ : le modèle
+        doit \emph{réapprendre} ce qu'il sait déjà à chaque position.
+\end{enumerate}
+
+\paragraph{(B) Bag-of-features.} Moyenner les $\vx_t$ pour obtenir un
+vecteur fixe. C'est rapide mais on \emph{perd l'information d'ordre} :
+\og chien mord homme \fg{} et \og homme mord chien \fg{} ont la même
+représentation.
+
+\paragraph{(C) Fenêtre glissante.} Prendre une fenêtre de taille $k$ fixe
+autour de chaque $t$ et appliquer un MLP. C'est ce que fait un CNN 1D et
+cela fonctionne pour des dépendances \emph{locales}, mais cela ne
+capture pas les dépendances longues (par exemple, le sujet d'un verbe
+qui se trouve $50$ mots plus tôt).
+
+\begin{infobox}
+La solution conceptuelle : maintenir un \emph{état caché} $\vh_t$ qui
+résume tout le passé, et le mettre à jour récursivement avec une
+fonction \emph{partagée} dans le temps.
+\end{infobox}
+
+\begin{rembox}[{Origine}]
+Cette idée est antérieure au Deep Learning : on la trouve dans les
+modèles de Markov cachés et les filtres récursifs. Le \emph{simple
+recurrent network} de Jeff Elman (\emph{Finding structure in time},
+\emph{Cognitive Science}, 1990) est l'ancêtre direct du RNN moderne.
+\end{rembox}
+
+% =========================================================
+\section{Architecture RNN vanilla}
+\label{sec:rnn-archi}
+
+\subsection{Cellule récurrente}
+
+\begin{defbox}[{Cellule RNN (Elman)}]
+\label{def:rnn-cell}
+Soient $\vx_t \in \R^{n_x}$ l'entrée à l'étape $t$, $\vh_{t-1} \in \R^{n_h}$
+l'état caché précédent. La cellule RNN \emph{vanilla} calcule
+\[
+  \boxed{\;
+    \vh_t = \tnh\bigl( \vW_{xh}\, \vx_t + \vW_{hh}\, \vh_{t-1} + \vb_h \bigr),
+  \;}
+\]
+avec $\vW_{xh} \in \R^{n_h \times n_x}$, $\vW_{hh} \in \R^{n_h \times n_h}$,
+$\vb_h \in \R^{n_h}$. L'état initial est $\vh_0 = \vec{0}$.
+Une couche de sortie produit ensuite $\vy_t = \vW_{hy} \vh_t + \vb_y$
+(éventuellement suivie de $\softmax$ si on classe).
+\end{defbox}
+
+\begin{rembox}
+Le poids $\vW_{hh}$ \emph{seul} est partagé à toutes les étapes
+temporelles ; c'est ce qui rend le RNN capable de traiter des séquences
+de longueur variable avec un nombre constant de paramètres.
+\end{rembox}
+
+\subsection{Déroulement temporel (\emph{unrolling})}
+
+\begin{center}
+\begin{tikzpicture}[
+  node distance=12mm,
+  cell/.style={draw, rounded corners=2pt, minimum width=10mm,
+               minimum height=8mm, fill=blue!8},
+  every node/.style={font=\footnotesize}
+]
+  % cells
+  \node[cell] (h0) {$\vh_{0}$};
+  \node[cell, right=of h0] (h1) {$\vh_{1}$};
+  \node[cell, right=of h1] (h2) {$\vh_{2}$};
+  \node[cell, right=of h2] (h3) {$\vh_{3}$};
+  \node[right=8mm of h3] (dots) {$\cdots$};
+  \node[cell, right=8mm of dots] (hT) {$\vh_T$};
+  % horizontal arrows
+  \draw[->] (h0) -- node[above] {$\vW_{hh}$} (h1);
+  \draw[->] (h1) -- node[above] {$\vW_{hh}$} (h2);
+  \draw[->] (h2) -- node[above] {$\vW_{hh}$} (h3);
+  \draw[->] (h3) -- (dots);
+  \draw[->] (dots) -- (hT);
+  % inputs
+  \node[below=8mm of h1] (x1) {$\vx_1$};
+  \node[below=8mm of h2] (x2) {$\vx_2$};
+  \node[below=8mm of h3] (x3) {$\vx_3$};
+  \node[below=8mm of hT] (xT) {$\vx_T$};
+  \draw[->] (x1) -- node[right] {$\vW_{xh}$} (h1);
+  \draw[->] (x2) -- node[right] {$\vW_{xh}$} (h2);
+  \draw[->] (x3) -- node[right] {$\vW_{xh}$} (h3);
+  \draw[->] (xT) -- node[right] {$\vW_{xh}$} (hT);
+  % outputs
+  \node[above=8mm of h1] (y1) {$\vy_1$};
+  \node[above=8mm of h2] (y2) {$\vy_2$};
+  \node[above=8mm of h3] (y3) {$\vy_3$};
+  \node[above=8mm of hT] (yT) {$\vy_T$};
+  \draw[->] (h1) -- node[right] {$\vW_{hy}$} (y1);
+  \draw[->] (h2) -- node[right] {$\vW_{hy}$} (y2);
+  \draw[->] (h3) -- node[right] {$\vW_{hy}$} (y3);
+  \draw[->] (hT) -- node[right] {$\vW_{hy}$} (yT);
+\end{tikzpicture}
+\end{center}
+
+Tous les $\vW_{xh}$, $\vW_{hh}$, $\vW_{hy}$ ci-dessus sont les
+\emph{mêmes} matrices ; le déroulement est juste une vue \og{}graphe de
+calcul\fg{} pour appliquer la rétropropagation.
+
+\subsection{Configurations classiques}
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+\textbf{Configuration}    & \textbf{Entrée / Sortie} & \textbf{Exemples} \\
+\midrule
+one-to-one  & $1 \to 1$    & ANN classique (cas dégénéré) \\
+one-to-many & $1 \to T$    & génération de légende d'image \\
+many-to-one & $T \to 1$    & analyse de sentiment, classification \\
+many-to-many (synch.) & $T \to T$ & étiquetage de tokens (POS) \\
+many-to-many (encoder--decoder) & $T \to T'$ & traduction automatique \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{BPTT (Back-Propagation Through Time)}
+
+L'apprentissage se fait par descente de gradient sur la perte totale
+$\loss = \sum_{t=1}^{T} \loss_t$. Comme un même paramètre
+(disons $\vW_{hh}$) intervient à toutes les étapes, le gradient se
+\emph{somme} :
+\[
+  \frac{\partial \loss}{\partial \vW_{hh}}
+  = \sum_{t=1}^{T} \frac{\partial \loss_t}{\partial \vW_{hh}}.
+\]
+On dérive en propageant l'erreur \emph{vers l'arrière dans le temps} :
+c'est l'algorithme BPTT. Il revient à appliquer la chain-rule sur le
+graphe déroulé.
+
+% =========================================================
+\section{Calcul du nombre de paramètres}
+\label{sec:rnn-params}
+
+\begin{propbox}[{Paramètres d'une cellule RNN}]
+\label{prop:rnn-params}
+Pour une cellule RNN avec entrée $\R^{n_x}$ et état caché $\R^{n_h}$,
+le nombre de paramètres est
+\[
+  P_{\text{RNN}} = n_h \cdot n_x \;+\; n_h \cdot n_h \;+\; n_h
+                = n_h \,(n_x + n_h + 1).
+\]
+\end{propbox}
+
+\begin{proof}
+$\vW_{xh} \in \R^{n_h \times n_x}$ contribue $n_h \cdot n_x$ poids,
+$\vW_{hh} \in \R^{n_h \times n_h}$ contribue $n_h \cdot n_h$ poids,
+et $\vb_h \in \R^{n_h}$ contribue $n_h$ biais. La somme donne
+$n_h(n_x + n_h + 1)$.
+\end{proof}
+
+\begin{rembox}
+Si on ajoute la couche de sortie $\vy_t = \vW_{hy} \vh_t + \vb_y$
+(taille de sortie $n_y$), il faut ajouter $n_y(n_h + 1)$ paramètres.
+Dans Keras (\texttt{tf.keras.layers.SimpleRNN}) \emph{seuls les
+paramètres de la cellule} sont comptabilisés ; la couche
+\texttt{Dense} de sortie est un bloc séparé.
+\end{rembox}
+
+\begin{exbox}[{Comptage chiffré}]
+\label{ex:rnn-params}
+Avec $n_x = 100$, $n_h = 64$ :
+\[
+  P_{\text{RNN}} = 64 \cdot (100 + 64 + 1) = 64 \cdot 165 = 10\,560.
+\]
+Vérification dans Keras :
+\begin{lstlisting}
+from tensorflow.keras.layers import SimpleRNN, Input
+from tensorflow.keras.models import Sequential
+m = Sequential([Input(shape=(None, 100)), SimpleRNN(64)])
+m.summary()  # Total params: 10,560  -> coïncide.
+\end{lstlisting}
+\end{exbox}
+
+\begin{exbox}[{Comparaison avec un MLP à fenêtre fixe}]
+Si on remplaçait le RNN par un MLP traitant une fenêtre de $T = 50$ pas
+($n_x = 100$ par pas, donc $50 \cdot 100 = 5000$ entrées) avec une
+couche cachée à $n_h = 64$ neurones, on aurait $64 \cdot (5000 + 1)
+\approx 320\,000$ paramètres \emph{rien que pour la première couche},
+soit $\sim 30 \times$ plus que la cellule RNN qui traite des séquences
+de longueur \emph{quelconque}.
+\end{exbox}
+
+% =========================================================
+\section{Limites du RNN : gradients qui disparaissent ou explosent}
+\label{sec:rnn-limits}
+
+\subsection{Diagnostic via la rétropropagation temporelle}
+
+Considérons la dérivée de l'état caché par rapport à un état antérieur.
+On a $\vh_t = \tnh(\vW_{xh}\vx_t + \vW_{hh}\vh_{t-1} + \vb_h)$, donc
+\[
+  \frac{\partial \vh_t}{\partial \vh_{t-1}}
+  = \diag\!\bigl(1 - \tnh^2(\cdot)\bigr) \cdot \vW_{hh}.
+\]
+Par chain-rule, pour $t > k$,
+\[
+  \frac{\partial \vh_t}{\partial \vh_k}
+  = \prod_{s=k+1}^{t} \frac{\partial \vh_s}{\partial \vh_{s-1}}
+  = \prod_{s=k+1}^{t} \diag\!\bigl(1 - \tnh^2_s\bigr)\, \vW_{hh}.
+\]
+
+\begin{thbox}[{Vanishing / exploding gradients (Pascanu et al., 2013)}]
+\label{th:vanishing}
+Soit $\sigma_{\max}$ la plus grande valeur singulière de $\vW_{hh}$ et
+$\gamma = \max_x \abs{1 - \tnh^2(x)} = 1$. Alors
+\[
+  \norm{\frac{\partial \vh_t}{\partial \vh_k}}
+  \;\leq\; (\gamma\,\sigma_{\max})^{\,t - k}.
+\]
+\begin{itemize}
+  \item Si $\sigma_{\max} < 1$ : la borne tend vers $0$ exponentiellement
+        en $t - k$ \quad ($\to$ \emph{vanishing}).
+  \item Si $\sigma_{\max} > 1$ : la borne peut tendre vers
+        $+\infty$ exponentiellement \quad ($\to$ \emph{exploding}).
+\end{itemize}
+\end{thbox}
+
+\begin{proof}[Idée]
+Norme matricielle sub-multiplicative : pour tout couple $\vA, \vB$,
+$\norm{\vA \vB} \leq \norm{\vA}\,\norm{\vB}$. On prend la norme spectrale
+qui satisfait $\norm{\diag(1-\tnh^2)} \leq 1$ et $\norm{\vW_{hh}} = \sigma_{\max}$.
+Le produit de $t-k$ jacobiens est borné par $(\sigma_{\max} \cdot 1)^{t-k}$.
+\end{proof}
+
+\begin{rembox}[{Conséquences pratiques}]
+\begin{itemize}
+  \item \textbf{Vanishing} : le RNN \og{}oublie\fg{} ce qui s'est passé
+        plus de 10--20 pas en arrière. Il ne peut pas apprendre les
+        dépendances longues.
+  \item \textbf{Exploding} : la perte explose en \texttt{NaN} pendant
+        l'entraînement, ce qui le rend instable.
+\end{itemize}
+\end{rembox}
+
+\begin{exbox}[{Exemple chiffré 1D}]
+Considérons un RNN scalaire ($n_h = 1$, sans $\tnh$) :
+$h_t = w \cdot h_{t-1}$ avec $h_0 = 1$. Alors $h_T = w^T$.
+\begin{itemize}
+  \item $w = 0{.}9$, $T = 100$ : $h_T = 0{.}9^{100} \approx 2{.}66 \times 10^{-5}$ (vanishing).
+  \item $w = 1{.}1$, $T = 100$ : $h_T = 1{.}1^{100} \approx 1{.}38 \times 10^{4}$ (exploding).
+\end{itemize}
+Et le gradient $\partial h_T / \partial h_0 = w^T$ subit le même sort.
+Le seul cas \og{}stable\fg{} est exactement $w = 1$, ce qui est très
+fragile.
+\end{exbox}
+
+% =========================================================
+\section{Solutions envisageables}
+\label{sec:rnn-fixes}
+
+\paragraph{(1) Gradient clipping.} Pour traiter \emph{l'exploding},
+on borne la norme du gradient avant la mise à jour :
+si $\norm{\vg} > \tau$, on remplace $\vg$ par $\vg \cdot \tau / \norm{\vg}$.
+Hyperparamètre typique : $\tau = 1$ ou $5$.
+
+\paragraph{(2) Initialisation orthogonale.} On initialise $\vW_{hh}$ comme
+une matrice orthogonale ($\vW_{hh}^{\!\top} \vW_{hh} = \vI$, donc
+$\sigma_{\max} = 1$). Le produit de $t$ jacobiens reste de norme
+$\leq 1$, retardant le vanishing.
+
+\paragraph{(3) Activation ReLU.} Remplacer $\tnh$ par $\relu$
+($1 - \tnh^2$ devient $\mathbf{1}_{x > 0}$ qui peut atteindre $1$).
+Combiné avec une initialisation soigneuse (Le \emph{et al.} 2015,
+\emph{IRNN}), on évite partiellement le vanishing. En pratique, ça
+reste fragile.
+
+\paragraph{(4) Skip / residual connections.} Court-circuiter plusieurs
+pas temporels : $\vh_t = \tnh(\cdots) + \vh_{t-1}$. Le gradient peut
+\og{}sauter\fg{} en arrière sans être atténué.
+
+\paragraph{(5) Architectures à mémoire.} La solution \emph{de fond} :
+ajouter un mécanisme explicite de \emph{mémoire à long terme}, contrôlé
+par des portes apprises. C'est l'idée de LSTM (1997) et de GRU (2014).
+
+% =========================================================
+\section{GRU : Gated Recurrent Unit}
+\label{sec:gru}
+
+\begin{thbox}[{GRU, Cho et al. (2014)}]
+\label{th:gru}
+La cellule \emph{Gated Recurrent Unit} (Cho \emph{et al.}, \emph{Learning
+Phrase Representations using RNN Encoder--Decoder for Statistical
+Machine Translation}, 2014) est définie par
+\[
+  \boxed{\;
+  \begin{aligned}
+    \vz_t        &= \sigm\bigl( \vW_z [\vh_{t-1}, \vx_t] + \vb_z \bigr) & &\text{(update gate)}\\
+    \vr_t        &= \sigm\bigl( \vW_r [\vh_{t-1}, \vx_t] + \vb_r \bigr) & &\text{(reset gate)}\\
+    \widetilde{\vh}_t &= \tnh\bigl( \vW_h [\vr_t \odot \vh_{t-1}, \vx_t] + \vb_h \bigr) & &\text{(candidat)}\\
+    \vh_t        &= (1 - \vz_t) \odot \vh_{t-1} + \vz_t \odot \widetilde{\vh}_t,
+  \end{aligned}
+  \;}
+\]
+où $[\cdot, \cdot]$ désigne la concaténation et $\odot$ le produit
+de Hadamard.
+\end{thbox}
+
+\paragraph{Lecture intuitive.}
+\begin{itemize}
+  \item $\vz_t \in [0,1]^{n_h}$ contrôle, coordonnée par coordonnée,
+        \emph{combien} on garde de l'ancien état $\vh_{t-1}$ versus
+        \emph{combien} on adopte la nouvelle proposition $\widetilde{\vh}_t$.
+  \item $\vr_t \in [0,1]^{n_h}$ contrôle si la proposition
+        $\widetilde{\vh}_t$ \emph{lit} ou \emph{ignore} le passé.
+  \item Quand $\vz_t \approx 0$, on a $\vh_t \approx \vh_{t-1}$ :
+        l'information est conservée tel quel sur de longues durées.
+\end{itemize}
+
+\begin{propbox}[{Paramètres d'une cellule GRU}]
+\label{prop:gru-params}
+\[
+  P_{\text{GRU}} = 3 \cdot n_h \cdot (n_x + n_h + 1).
+\]
+\end{propbox}
+
+\begin{proof}
+Chacune des trois transformations affines ($\vW_z$, $\vW_r$, $\vW_h$)
+mappe $[\vh_{t-1}, \vx_t] \in \R^{n_x + n_h}$ vers $\R^{n_h}$ et
+ajoute un biais $\vb \in \R^{n_h}$. Cela fait
+$n_h \cdot (n_x + n_h) + n_h = n_h(n_x + n_h + 1)$ paramètres par
+porte. Total : $3 \, n_h(n_x + n_h + 1)$.
+\end{proof}
+
+\begin{exbox}[{Comptage GRU}]
+$n_x = 100$, $n_h = 64$ :
+\[
+  P_{\text{GRU}} = 3 \cdot 64 \cdot 165 = 31\,680.
+\]
+Soit \emph{exactement trois fois} le RNN basique (cohérent : 3 portes).
+Vérification :
+\begin{lstlisting}
+from tensorflow.keras.layers import GRU, Input
+from tensorflow.keras.models import Sequential
+m = Sequential([Input(shape=(None, 100)), GRU(64, reset_after=False)])
+m.summary()  # Total params: 31,680
+\end{lstlisting}
+\emph{Remarque.} Avec \texttt{reset\_after=True} (par défaut dans Keras),
+GRU utilise un biais supplémentaire de $n_h$ par porte, soit
+$+3 n_h = 192$ paramètres en plus.
+\end{exbox}
+
+% =========================================================
+\section{LSTM : Long Short-Term Memory}
+\label{sec:lstm}
+
+\begin{thbox}[{LSTM, Hochreiter \& Schmidhuber (1997)}]
+\label{th:lstm}
+La cellule \emph{Long Short-Term Memory} (Hochreiter \& Schmidhuber,
+\emph{Neural Computation}, 1997) maintient \emph{deux} états : l'état
+caché $\vh_t \in \R^{n_h}$ et l'état de cellule $\vc_t \in \R^{n_h}$.
+On note $[\vh_{t-1}, \vx_t]$ leur concaténation. Avec quatre portes :
+\[
+  \boxed{\;
+  \begin{aligned}
+    \vf_t &= \sigm(\vW_f [\vh_{t-1}, \vx_t] + \vb_f) & &\text{(forget gate)}\\
+    \vi_t &= \sigm(\vW_i [\vh_{t-1}, \vx_t] + \vb_i) & &\text{(input gate)}\\
+    \vo_t &= \sigm(\vW_o [\vh_{t-1}, \vx_t] + \vb_o) & &\text{(output gate)}\\
+    \vg_t &= \tnh (\vW_g [\vh_{t-1}, \vx_t] + \vb_g) & &\text{(candidat)}\\
+    \vc_t &= \vf_t \odot \vc_{t-1} + \vi_t \odot \vg_t & &\text{(état de cellule)}\\
+    \vh_t &= \vo_t \odot \tnh(\vc_t).                  & &
+  \end{aligned}
+  \;}
+\]
+\end{thbox}
+
+\paragraph{Lecture intuitive.}
+\begin{itemize}
+  \item $\vc_t$ est une \emph{autoroute de mémoire} : la mise à jour
+        $\vc_t = \vf_t \odot \vc_{t-1} + \vi_t \odot \vg_t$ est
+        \emph{additive}, donc le gradient $\partial \vc_t / \partial \vc_{t-1}$
+        contient un terme $\vf_t \approx 1$ qui ne s'écrase pas.
+  \item $\vf_t$ décide quelles dimensions \emph{oublier} ($\vf_t \to 0$)
+        et lesquelles \emph{conserver} ($\vf_t \to 1$).
+  \item $\vi_t$ et $\vg_t$ décident quoi écrire dans la cellule.
+  \item $\vo_t$ filtre ce qu'on \emph{lit} de la cellule pour produire
+        le caché $\vh_t$ qui sortira vers les couches suivantes.
+\end{itemize}
+
+\begin{propbox}[{Paramètres d'une cellule LSTM}]
+\label{prop:lstm-params}
+\[
+  P_{\text{LSTM}} = 4 \cdot n_h \cdot (n_x + n_h + 1).
+\]
+\end{propbox}
+
+\begin{proof}
+Chacune des quatre transformations $\vW_f, \vW_i, \vW_o, \vW_g$ mappe
+$[\vh_{t-1}, \vx_t] \in \R^{n_x + n_h}$ vers $\R^{n_h}$ et ajoute un
+biais $\R^{n_h}$, soit $n_h(n_x + n_h + 1)$ paramètres chacune. Total :
+$4 \, n_h(n_x + n_h + 1)$.
+\end{proof}
+
+\begin{exbox}[{Comptage LSTM}]
+$n_x = 100$, $n_h = 64$ :
+\[
+  P_{\text{LSTM}} = 4 \cdot 64 \cdot 165 = 42\,240.
+\]
+Vérification :
+\begin{lstlisting}
+from tensorflow.keras.layers import LSTM, Input
+from tensorflow.keras.models import Sequential
+m = Sequential([Input(shape=(None, 100)), LSTM(64)])
+m.summary()  # Total params: 42,240
+\end{lstlisting}
+\end{exbox}
+
+\begin{rembox}[{Pourquoi LSTM règle le vanishing}]
+Sur le chemin $\vc_{t-k} \to \vc_t$, la dérivée fait apparaître
+$\prod_{s=t-k+1}^{t} \diag(\vf_s)$. Si les portes d'oubli $\vf_s$ sont
+proches de $1$, le produit reste proche de $1$ et le gradient
+\emph{ne disparaît pas}, contrairement au RNN où chaque pas multiplie
+par $\diag(1 - \tnh^2) \cdot \vW_{hh}$.
+\end{rembox}
+
+% =========================================================
+\section*{Synthèse}
+\addcontentsline{toc}{section}{Synthèse}
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+                          & \textbf{RNN}  & \textbf{GRU}  & \textbf{LSTM} \\
+\midrule
+Année / auteurs           & 1990 (Elman)  & 2014 (Cho)    & 1997 (Hochreiter--Schmidhuber)\\
+\# portes                 & $0$           & $2$           & $3$ (forget, input, output)\\
+\# états récurrents       & $1$ ($\vh$)   & $1$ ($\vh$)   & $2$ ($\vh$, $\vc$)\\
+\# paramètres (cellule)   & $n_h(n_x+n_h+1)$ & $3\,n_h(n_x+n_h+1)$ & $4\,n_h(n_x+n_h+1)$\\
+Exemple $n_x=100$, $n_h=64$ & $10\,560$   & $31\,680$     & $42\,240$\\
+Vanishing géré            & non           & oui           & oui (état $\vc$ additif)\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\medskip
+\noindent\textbf{Recommandations pratiques.}
+\begin{itemize}
+  \item Pour des dépendances courtes ($T \lesssim 20$) : un RNN
+        \emph{vanilla} avec gradient clipping peut suffire.
+  \item Par défaut, \textbf{LSTM} est le choix le plus stable, surtout
+        pour des séquences longues ($T \geq 100$).
+  \item \textbf{GRU} est $\sim 25\%$ moins coûteux que LSTM (3 portes
+        vs.\ 4) et offre des performances très proches sur la plupart
+        des tâches (Chung \emph{et al.}, 2014).
+  \item Pour des séquences \emph{très} longues (millions de tokens),
+        ces architectures sont aujourd'hui supplantées par les
+        \emph{Transformers} (chapitre \ref{ch:attention}).
+\end{itemize}

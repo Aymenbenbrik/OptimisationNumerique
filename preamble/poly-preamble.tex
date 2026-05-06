@@ -121,6 +121,11 @@
   title={Attention\ifstrempty{#1}{}{ -- #1}},
   arc=2pt, boxrule=0.6pt
 }
+\newtcolorbox{infobox}[1][]{
+  enhanced, breakable,
+  colback=espritBlue!5, colframe=espritBlue,
+  arc=2pt, boxrule=0.5pt, left=4pt, right=4pt, top=3pt, bottom=3pt, #1
+}
 
 % --- Environnement preuve standard ---
 \newtheoremstyle{proofstyle}{6pt}{6pt}{\itshape}{}{\bfseries}{.}{.5em}{}

@@ -86,7 +86,7 @@ cd polycopie && pdflatex polycopie.tex && pdflatex polycopie.tex
 | 2 | Ch.1 — chapitre polycopié (Optimizers) | ✅ |
 | 3 | Ch.1 — slides | ✅ |
 | 4 | Ch.1 — TP1 | ✅ |
-| 5 | Ch.2 — chapitre polycopié (RNN/GRU/LSTM) | ⏳ |
+| 5 | Ch.2 — chapitre polycopié (RNN/GRU/LSTM) | ✅ |
 | 6 | Ch.2 — slides | ⏳ |
 | 7 | Ch.2 — TP2 | ⏳ |
 | 8 | Ch.3 — migration Attention vers Metropolis 16:9 | ⏳ |
