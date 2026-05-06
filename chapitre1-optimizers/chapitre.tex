@@ -1,0 +1,639 @@
+% =========================================================
+% Chapitre 1 — Optimiseurs en apprentissage profond
+% Module : Optimisation numérique
+% Auteur : Aymen Ben Brik (aymen.benbrik@esprit.tn)
+% Esprit School of Business
+%
+% Ce fichier contient le CONTENU du chapitre, sans préambule.
+% Il est inclus :
+%   - par polycopie/polycopie.tex (polycopié final),
+%   - par chapitre1-optimizers/chapitre-standalone.tex (build chapitre seul).
+% =========================================================
+
+\chapter{Optimiseurs en apprentissage profond}
+\label{ch:optimizers}
+
+\section*{Introduction}
+\addcontentsline{toc}{section}{Introduction}
+
+L'apprentissage d'un modèle de \emph{deep learning} se ramène toujours à la
+minimisation d'une fonction de perte $\loss : \R^n \to \R$ sur le vecteur
+des paramètres $\param \in \R^n$ (poids et biais des couches). Lorsque
+$\loss$ est différentiable, la \emph{descente de gradient} fournit la
+brique algorithmique de base. Toutefois, sur des fonctions très
+mal-conditionnées, bruitées par les mini-batchs ou anisotropes, la
+descente de gradient brute converge lentement, oscille ou diverge. On
+construit alors des optimiseurs plus robustes en \emph{lissant les
+gradients} (Momentum), en \emph{adaptant le pas par coordonnée}
+(RMSProp), ou les deux à la fois (Adam).
+
+L'outil mathématique commun à ces optimiseurs est la \emph{moyenne mobile
+pondérée exponentielle} (EWMA), qui résume une suite de mesures bruitées
+en une seule statistique récursive. C'est pourquoi nous lui consacrons
+les deux premières sections du chapitre.
+
+\medskip
+\noindent\textbf{Plan du chapitre.}
+\begin{enumerate}
+  \item Moyenne mobile classique sur fenêtre glissante.
+  \item Moyenne mobile pondérée exponentielle (EWMA) et correction de biais.
+  \item Descente de gradient : versions \emph{batch}, stochastique, mini-batch.
+  \item Momentum (Polyak) : EWMA des gradients.
+  \item RMSProp (Hinton) : EWMA des gradients au carré.
+  \item Adam (Kingma \& Ba) : combinaison Momentum $+$ RMSProp.
+\end{enumerate}
+
+% =========================================================
+\section{Moyenne mobile (Moving Average)}
+\label{sec:ma}
+
+\begin{defbox}[{Moyenne mobile simple}]
+Soit $(x_t)_{t \geq 1}$ une suite de réels et $k \in \N^*$ une fenêtre
+fixe. La \emph{moyenne mobile simple} (Simple Moving Average, SMA) est
+la suite
+\[
+  \mathrm{SMA}_t^{(k)} \;=\; \frac{1}{k} \sum_{i=0}^{k-1} x_{t-i},
+  \qquad t \geq k.
+\]
+\end{defbox}
+
+\paragraph{Interprétation.}
+$\mathrm{SMA}_t^{(k)}$ est la moyenne arithmétique des $k$ dernières
+observations de la suite. Elle lisse les fluctuations de très haute
+fréquence et fait apparaître la tendance.
+
+\begin{propbox}[{Propriétés élémentaires de la SMA}]
+\label{prop:sma-props}
+\begin{enumerate}
+  \item \textbf{Linéarité} : $\mathrm{SMA}_t^{(k)}(\alpha x + \beta y) =
+        \alpha\, \mathrm{SMA}_t^{(k)}(x) + \beta\, \mathrm{SMA}_t^{(k)}(y)$.
+  \item \textbf{Conservation de la moyenne} : si $(x_t)$ est stationnaire
+        d'espérance $\mu$, alors $\E[\mathrm{SMA}_t^{(k)}] = \mu$.
+  \item \textbf{Réduction de la variance} : si les $x_t$ sont i.i.d.\ de
+        variance $\sigma^2$, alors
+        $\mathrm{Var}[\mathrm{SMA}_t^{(k)}] = \sigma^2 / k$.
+  \item \textbf{Récurrence} : $\mathrm{SMA}_t^{(k)} = \mathrm{SMA}_{t-1}^{(k)}
+        + \tfrac{1}{k}(x_t - x_{t-k})$.
+\end{enumerate}
+\end{propbox}
+
+\begin{proof}
+(2) découle directement de la linéarité de l'espérance.
+(3) suit de l'indépendance : $\mathrm{Var}\bigl[\tfrac{1}{k}\sum x_i\bigr]
+= \tfrac{1}{k^2} \cdot k \sigma^2 = \sigma^2/k$.
+(4) s'obtient en isolant $x_t$ et $x_{t-k}$ dans la somme :
+$\sum_{i=0}^{k-1} x_{t-i} - \sum_{i=0}^{k-1} x_{t-1-i}
+ = x_t - x_{t-k}$, puis on divise par $k$.
+\end{proof}
+
+\begin{exbox}[{SMA sur une suite croissante}]
+Soit $x = (1, 3, 5, 7, 9, 11)$ et $k = 3$. On obtient
+\[
+\begin{aligned}
+\mathrm{SMA}_3^{(3)} &= \tfrac{1+3+5}{3} = 3, \\
+\mathrm{SMA}_4^{(3)} &= \tfrac{3+5+7}{3} = 5, \\
+\mathrm{SMA}_5^{(3)} &= \tfrac{5+7+9}{3} = 7, \\
+\mathrm{SMA}_6^{(3)} &= \tfrac{7+9+11}{3} = 9.
+\end{aligned}
+\]
+On vérifie la récurrence (4) : $\mathrm{SMA}_4^{(3)} - \mathrm{SMA}_3^{(3)}
+= 2 = \tfrac{1}{3}(7 - 1)$. La SMA reproduit la pente de la suite avec
+un \emph{retard} de $\tfrac{k-1}{2} = 1$ pas.
+\end{exbox}
+
+\begin{rembox}
+La SMA donne le même poids à toutes les observations dans la fenêtre,
+y compris celles \emph{anciennes}, et ignore complètement celles
+hors-fenêtre. Cette \og{}coupure brutale\fg{} provoque un retard de
+$(k-1)/2$ pas et nécessite de stocker les $k$ dernières valeurs.
+La moyenne mobile pondérée exponentielle, introduite à la section
+suivante, corrige ces deux inconvénients.
+\end{rembox}
+
+% =========================================================
+\section{Moyenne mobile pondérée exponentielle (EWMA)}
+\label{sec:ewma}
+
+L'EWMA (\emph{Exponentially Weighted Moving Average}, parfois EWA) est
+au c\oe{}ur des optimiseurs modernes (Momentum, RMSProp, Adam). On la
+définit récursivement, ce qui ne demande qu'une seule case mémoire par
+quantité suivie.
+
+\begin{defbox}[{EWMA, schéma récursif}]
+\label{def:ewma}
+Soit $(x_t)_{t \geq 1}$ une suite de réels et $\beta \in (0, 1)$ un
+paramètre dit \emph{de décroissance}. La \emph{moyenne mobile pondérée
+exponentielle} de paramètre $\beta$ est définie par $v_0 = 0$ et
+\[
+  \boxed{\;
+    v_t \;=\; \beta\, v_{t-1} \;+\; (1-\beta)\, x_t,
+    \qquad t \geq 1.
+  \;}
+\]
+$\beta$ proche de $1$ donne une \emph{mémoire longue} (lissage important) ;
+$\beta$ proche de $0$ donne une \emph{mémoire courte} (réactivité).
+\end{defbox}
+
+\begin{propbox}[{Forme développée de l'EWMA}]
+\label{prop:ewma-expansion}
+Pour tout $t \geq 1$,
+\[
+  v_t \;=\; (1-\beta) \sum_{i=0}^{t-1} \beta^{i}\, x_{t-i}.
+\]
+La somme des poids vaut $\sum_{i=0}^{t-1} (1-\beta)\beta^i = 1 - \beta^t$.
+\end{propbox}
+
+\begin{proof}
+On montre la formule par récurrence sur $t$.
+
+\textbf{Initialisation} ($t=1$) : $v_1 = \beta \cdot 0 + (1-\beta)x_1
+= (1-\beta)x_1$, qui vaut bien $(1-\beta)\sum_{i=0}^{0}\beta^i x_{1-i}
+= (1-\beta)x_1$.
+
+\textbf{Hérédité.} Supposons la formule vraie au rang $t-1$ :
+$v_{t-1} = (1-\beta)\sum_{i=0}^{t-2}\beta^{i} x_{t-1-i}$. Alors
+\[
+  v_t = \beta v_{t-1} + (1-\beta)x_t
+      = (1-\beta)\sum_{i=0}^{t-2}\beta^{i+1} x_{t-1-i}
+        + (1-\beta)x_t.
+\]
+Avec le changement d'indice $j = i+1$, le premier terme devient
+$(1-\beta)\sum_{j=1}^{t-1}\beta^{j} x_{t-j}$ ; en y ajoutant le second
+$x_t = x_{t-0}$ avec poids $(1-\beta)\beta^0 = (1-\beta)$, on obtient
+$(1-\beta)\sum_{j=0}^{t-1}\beta^{j} x_{t-j}$, ce qui est la formule au
+rang $t$.
+
+La somme des poids est une série géométrique :
+$\sum_{i=0}^{t-1}(1-\beta)\beta^i = (1-\beta)\cdot\frac{1-\beta^t}{1-\beta}
+= 1 - \beta^t$.
+\end{proof}
+
+\begin{rembox}[{Fenêtre effective}]
+On a $\sum_{i=0}^{\infty}(1-\beta)\beta^i = 1$. Le \og{}poids cumulé\fg{}
+des $N$ derniers termes vaut $1 - \beta^N$. En particulier, la fenêtre
+au-delà de laquelle moins de $1/e \approx 37\%$ du poids est porté est
+$N^* \approx 1/(1-\beta)$.
+
+\noindent
+\begin{tabular}{rcccc}
+\toprule
+$\beta$              & $0.5$ & $0.9$ & $0.99$ & $0.999$ \\
+fenêtre effective $1/(1-\beta)$ & $2$   & $10$  & $100$  & $1000$  \\
+\bottomrule
+\end{tabular}
+\end{rembox}
+
+\subsection{Correction de biais}
+\label{sec:ewma-bias}
+
+Comme $v_0 = 0$, la suite $v_t$ est sous-évaluée pour les premiers pas
+(elle démarre près de zéro même si la suite $(x_t)$ est centrée sur une
+moyenne non nulle). On corrige ce biais en divisant par la somme des
+poids effectivement appliqués.
+
+\begin{propbox}[{Espérance et biais d'une EWMA}]
+\label{prop:ewma-bias}
+Si $(x_t)$ est i.i.d.\ d'espérance $\mu$, alors $\E[v_t] = (1-\beta^t)\mu$.
+La quantité corrigée
+\[
+  \widehat{v}_t \;=\; \frac{v_t}{1-\beta^t}
+\]
+satisfait $\E[\widehat v_t] = \mu$ ; elle est donc \emph{sans biais}.
+\end{propbox}
+
+\begin{proof}
+Par la proposition~\ref{prop:ewma-expansion} et la linéarité de
+l'espérance, $\E[v_t] = (1-\beta)\sum_{i=0}^{t-1}\beta^{i}\E[x_{t-i}]
+= \mu (1-\beta)\sum_{i=0}^{t-1}\beta^{i} = \mu(1-\beta^t)$.
+La division par $(1-\beta^t)$ donne $\E[\widehat v_t] = \mu$.
+\end{proof}
+
+\begin{rembox}
+Pour $t$ grand, $\beta^t \to 0$ et $\widehat v_t \approx v_t$ : la
+correction de biais n'a d'effet sensible que dans les \emph{premiers}
+pas. C'est précisément ce que fait Adam (section~\ref{sec:adam}).
+\end{rembox}
+
+\begin{exbox}[{EWMA avec $\beta=0.9$}]
+\label{ex:ewma-bias-correction}
+Soit $x = (10, 20, 30)$ et $\beta=0.9$, $v_0 = 0$. On a
+\[
+\begin{aligned}
+v_1 &= 0{.}9 \cdot 0 + 0{.}1 \cdot 10 = 1, &
+\widehat v_1 &= \tfrac{1}{1 - 0{.}9} = 10, \\
+v_2 &= 0{.}9 \cdot 1 + 0{.}1 \cdot 20 = 2{.}9, &
+\widehat v_2 &= \tfrac{2{.}9}{1 - 0{.}81} = \tfrac{2{.}9}{0{.}19} \approx 15{.}26, \\
+v_3 &= 0{.}9 \cdot 2{.}9 + 0{.}1 \cdot 30 = 5{.}61, &
+\widehat v_3 &= \tfrac{5{.}61}{1 - 0{.}729} = \tfrac{5{.}61}{0{.}271} \approx 20{.}70.
+\end{aligned}
+\]
+La moyenne arithmétique des trois observations vaut $20$.
+La version brute $v_t$ part de $1$ et converge lentement, alors que la
+version corrigée $\widehat v_t$ donne dès le premier pas une estimation
+raisonnable du niveau moyen.
+\end{exbox}
+
+\begin{exbox}[{EWMA et bruit de mesure}]
+On observe la suite $x_t = 5 + \varepsilon_t$ avec $\varepsilon_t$
+centrés bornés. Avec $\beta = 0{.}9$ on lisse sur une fenêtre effective
+de $10$ : la variance de $v_t$ est divisée d'un facteur de l'ordre de
+$10$ par rapport à $x_t$ (cf.\ proposition~\ref{prop:sma-props} (3)
+adaptée à l'EWMA). Avec $\beta = 0{.}99$ le lissage est plus fort
+(fenêtre $100$) mais la latence est multipliée par $10$ : il faut
+attendre une centaine de pas pour suivre un changement brusque de
+niveau.
+\end{exbox}
+
+% =========================================================
+\section{Descente de gradient}
+\label{sec:gd}
+
+\subsection{Cadre}
+
+On cherche à minimiser une fonction $\loss : \R^n \to \R$ différentiable.
+On note $\param^{\star} = \arg\min_{\param} \loss(\param)$ (lorsqu'il
+existe). On distingue trois régimes selon la taille des batchs.
+
+\begin{defbox}[{Variantes de la descente de gradient}]
+Étant donné un \emph{pas} $\lr > 0$ et un point initial $\param_0 \in \R^n$ :
+\begin{itemize}
+  \item \textbf{Batch GD :}
+        $\paramt = \paramtm - \lr\, \grad \loss(\paramtm)$.
+        Le gradient est calculé sur tout le jeu de données.
+  \item \textbf{SGD (stochastique) :}
+        $\paramt = \paramtm - \lr\, \grad \loss_{i_t}(\paramtm)$
+        où $i_t$ est tiré uniformément dans $\{1,\dots,m\}$ et
+        $\loss_{i}$ est la perte sur le $i$-ième exemple.
+  \item \textbf{Mini-batch GD :}
+        $\paramt = \paramtm - \lr\, \tfrac{1}{|B_t|}
+         \sum_{i \in B_t}\grad \loss_{i}(\paramtm)$
+        avec $B_t \subset \{1,\dots,m\}$ tiré aléatoirement.
+\end{itemize}
+\end{defbox}
+
+\begin{rembox}[{Origine historique}]
+La méthode est due à Cauchy (1847) sous la dénomination \og{}méthode
+des plus grandes pentes\fg{}. La version stochastique remonte à
+Robbins \& Monro (1951).
+\end{rembox}
+
+\subsection{Convergence}
+
+\begin{defbox}[{Gradient $L$-lipschitzien}]
+$\loss : \R^n \to \R$ est dite à \emph{gradient $L$-lipschitzien} s'il
+existe $L \geq 0$ tel que pour tout $\param, \param' \in \R^n$,
+$\norm{\grad\loss(\param) - \grad\loss(\param')} \leq L \norm{\param - \param'}$.
+\end{defbox}
+
+\begin{thbox}[{Lemme de descente}]
+\label{th:descent-lemma}
+Si $\grad\loss$ est $L$-lipschitzien, alors pour tout $\param,\vh \in \R^n$,
+\[
+  \loss(\param + \vh) \;\leq\; \loss(\param) + \grad\loss(\param)^{\!\top}\vh
+   + \tfrac{L}{2}\norm{\vh}^2.
+\]
+\end{thbox}
+
+\begin{proof}
+Soit $\varphi(s) = \loss(\param + s\vh)$ pour $s \in [0,1]$. Alors
+$\varphi'(s) = \grad\loss(\param + s\vh)^{\!\top}\vh$ et
+\[
+  \loss(\param+\vh) - \loss(\param) = \int_0^1 \varphi'(s)\,ds
+  = \int_0^1 \grad\loss(\param + s\vh)^{\!\top}\vh\, ds.
+\]
+On retranche $\grad\loss(\param)^{\!\top}\vh = \int_0^1 \grad\loss(\param)^{\!\top}\vh\, ds$ :
+\[
+  \loss(\param+\vh) - \loss(\param) - \grad\loss(\param)^{\!\top}\vh
+  = \int_0^1 \bigl(\grad\loss(\param + s\vh) - \grad\loss(\param)\bigr)^{\!\top}\vh\, ds.
+\]
+Par Cauchy--Schwarz et la $L$-lipschitziennité,
+\[
+  \abs{\cdots} \leq \int_0^1 L \norm{s\vh}\,\norm{\vh}\,ds
+              = L\norm{\vh}^2 \int_0^1 s\,ds = \tfrac{L}{2}\norm{\vh}^2,
+\]
+ce qui donne l'inégalité voulue.
+\end{proof}
+
+\begin{thbox}[{Convergence de Batch GD à pas constant}]
+\label{th:gd-convergence}
+Soit $\loss$ convexe, à gradient $L$-lipschitzien, atteignant son minimum
+en $\param^\star$. Pour $\lr \in (0, 1/L]$, l'algorithme Batch GD à pas
+constant $\lr$ vérifie
+\[
+  \loss(\paramt) - \loss(\param^\star)
+  \;\leq\; \frac{\norm{\param_0 - \param^\star}^2}{2\lr\, t}.
+\]
+En particulier $\loss(\paramt) \to \loss(\param^\star)$ et le taux de
+convergence est en $\mathcal{O}(1/t)$.
+\end{thbox}
+
+\begin{proof}[Esquisse]
+Le lemme de descente avec $\vh = -\lr\grad\loss(\paramtm)$ donne
+\[
+  \loss(\paramt) \leq \loss(\paramtm)
+  - \lr\bigl(1 - \tfrac{L\lr}{2}\bigr)\norm{\grad\loss(\paramtm)}^2
+  \leq \loss(\paramtm) - \tfrac{\lr}{2}\norm{\grad\loss(\paramtm)}^2,
+\]
+puisque $\lr \leq 1/L$. La convexité de $\loss$ permet ensuite de
+borner $\loss(\paramt) - \loss(\param^\star)$ et, en sommant l'inégalité
+$\loss(\paramt) - \loss(\param^\star) \leq \cdots$ sur $1,\dots,t$, on
+obtient le taux $\mathcal{O}(1/t)$. (Voir Nesterov, \emph{Introductory
+Lectures on Convex Optimization}, chapitre 2.)
+\end{proof}
+
+\subsection{Effet du conditionnement}
+
+\begin{exbox}[{Quadratique 2D mal conditionnée}]
+\label{ex:gd-quad}
+Soit $\loss(\vx) = \tfrac{1}{2}\bigl(x_1^2 + 10\, x_2^2\bigr)$, dont
+le gradient est $\grad\loss(\vx) = (x_1,\, 10\, x_2)^{\!\top}$ et la
+hessienne $H = \diag(1, 10)$ ($L = 10$, $\mu = 1$, conditionnement
+$\kappa = L/\mu = 10$). On part de $\vx_0 = (10, 1)^{\!\top}$ avec un
+pas $\lr = 0{.}1$.
+\[
+\begin{aligned}
+\vx_1 &= \vx_0 - \lr\,\grad\loss(\vx_0)
+       = (10,1) - 0{.}1\,(10, 10) = (9, 0), \\
+\vx_2 &= (9, 0) - 0{.}1\,(9, 0) = (8{.}1, 0), \\
+\vx_3 &= (8{.}1, 0) - 0{.}1\,(8{.}1, 0) = (7{.}29, 0).
+\end{aligned}
+\]
+La direction $x_2$ est annulée en un seul pas (parce que
+$10\cdot 0{.}1 = 1$, donc $1 - 10\lr = 0$), tandis que $x_1$ converge
+géométriquement à taux $0{.}9$. Si on avait pris $\lr = 0{.}2$ (juste
+au-dessus de $1/L = 0{.}1$), la coordonnée $x_2$ aurait été multipliée
+par $1 - 10 \cdot 0{.}2 = -1$ : oscillation entretenue (\emph{zigzag}).
+Pour $\lr > 0{.}2$, divergence sur $x_2$.
+\end{exbox}
+
+\begin{warnbox}
+Sur les fonctions mal conditionnées (i.e.\ $\kappa = L/\mu$ grand), un
+pas constant choisi pour stabiliser la coordonnée la plus raide rend la
+progression \emph{très lente} sur les coordonnées plus douces. C'est
+exactement ce que corrigent Momentum (lissage des oscillations) et
+RMSProp (pas adaptatif par coordonnée).
+\end{warnbox}
+
+% =========================================================
+\section{Momentum (Polyak)}
+\label{sec:momentum}
+
+\begin{thbox}[{Heavy-ball method, Polyak (1964)}]
+\label{th:momentum}
+Avec $\beta \in [0,1)$ et $\lr > 0$, l'algorithme \emph{Momentum} est
+défini par $\vv_0 = 0$ et
+\[
+  \boxed{\;
+  \begin{aligned}
+    \vv_t      &= \beta\, \vv_{t-1} + (1-\beta)\, \grad\loss(\paramtm), \\
+    \paramt    &= \paramtm - \lr\, \vv_t.
+  \end{aligned}
+  \;}
+\]
+\end{thbox}
+
+\begin{rembox}[{Origine historique}]
+Boris Polyak introduit en 1964 le \emph{heavy-ball method} : il imagine
+le paramètre comme une bille pesante qui dévale la surface de perte avec
+de l'inertie. La formulation moderne $\vv_t = \beta \vv_{t-1} + g_t$
+(sans le facteur $(1-\beta)$) est équivalente à un changement d'échelle
+sur $\lr$.
+\end{rembox}
+
+\begin{propbox}[{Lien Momentum / EWMA}]
+La quantité $\vv_t$ est exactement l'EWMA des gradients
+$g_t = \grad\loss(\paramtm)$ avec décroissance $\beta$. En particulier,
+\[
+  \vv_t = (1-\beta)\sum_{i=0}^{t-1}\beta^i\, g_{t-i}.
+\]
+\end{propbox}
+
+\begin{proof}
+Application directe de la proposition~\ref{prop:ewma-expansion} à la
+suite des gradients $(g_t)$.
+\end{proof}
+
+\begin{exbox}[{Momentum sur la quadratique 2D}]
+On reprend $\loss(\vx) = \tfrac{1}{2}(x_1^2 + 10 x_2^2)$ avec
+$\vx_0 = (10, 1)$, $\lr = 0{.}1$, $\beta = 0{.}9$, $\vv_0 = 0$.
+Le gradient en $\vx_t$ est $g_t = (x_{1,t},\, 10 x_{2,t})^{\!\top}$.
+
+\noindent\textbf{Itération 1.}
+\[
+\begin{aligned}
+g_1 &= (10,\, 10),\\
+\vv_1 &= 0{.}9\cdot 0 + 0{.}1\,(10,10) = (1,\,1),\\
+\vx_1 &= (10,\,1) - 0{.}1\,(1,\,1) = (9{.}9,\, 0{.}9).
+\end{aligned}
+\]
+\noindent\textbf{Itération 2.}
+\[
+\begin{aligned}
+g_2 &= (9{.}9,\, 9),\\
+\vv_2 &= 0{.}9\,(1,1) + 0{.}1\,(9{.}9,\, 9) = (1{.}89,\, 1{.}80),\\
+\vx_2 &= (9{.}9,\, 0{.}9) - 0{.}1\,(1{.}89,\, 1{.}80) = (9{.}711,\, 0{.}720).
+\end{aligned}
+\]
+\noindent\textbf{Itération 3.}
+\[
+\begin{aligned}
+g_3 &= (9{.}711,\, 7{.}20),\\
+\vv_3 &= 0{.}9\,(1{.}89,\, 1{.}80) + 0{.}1\,(9{.}711,\, 7{.}20) = (2{.}672,\, 2{.}340),\\
+\vx_3 &= (9{.}711,\, 0{.}720) - 0{.}1\,(2{.}672,\, 2{.}340) = (9{.}444,\, 0{.}486).
+\end{aligned}
+\]
+Sur $x_2$, le pas effectif s'accumule (de $-0{.}1$ au premier pas à
+$-0{.}234$ au troisième) : on accélère dans la direction où le gradient
+est cohérent, contrairement à GD qui aurait fait
+$x_2 \mapsto x_2 \cdot (1 - 10\lr) = 0$ dès le premier pas (annulation
+brutale).
+\end{exbox}
+
+\begin{rembox}[{Nesterov accelerated gradient (NAG)}]
+La variante NAG (Nesterov, 1983) évalue le gradient \emph{après} un pas
+provisoire d'inertie : $\paramt = \paramtm - \lr \vv_t$ avec
+$\vv_t = \beta \vv_{t-1} + \grad\loss(\paramtm - \beta \lr \vv_{t-1})$.
+Sur les fonctions convexes lisses, NAG atteint un taux $\mathcal{O}(1/t^2)$
+contre $\mathcal{O}(1/t)$ pour GD.
+\end{rembox}
+
+% =========================================================
+\section{RMSProp (Hinton)}
+\label{sec:rmsprop}
+
+\begin{thbox}[{RMSProp, Hinton (2012, cours Coursera)}]
+\label{th:rmsprop}
+Avec $\beta \in [0,1)$, $\lr > 0$, $\varepsilon > 0$ petit, l'algorithme
+\emph{RMSProp} est défini par $\vs_0 = 0$ et
+\[
+  \boxed{\;
+  \begin{aligned}
+    \vs_t   &= \beta\, \vs_{t-1} + (1-\beta)\, g_t \odot g_t, \\
+    \paramt &= \paramtm - \lr\, \dfrac{g_t}{\sqrt{\vs_t} + \varepsilon},
+  \end{aligned}
+  \;}
+\]
+où $g_t = \grad\loss(\paramtm)$, $\odot$ désigne le produit
+\emph{coordonnée par coordonnée} (Hadamard) et toutes les opérations
+sur $\sqrt{\vs_t}$, $/$, $+\varepsilon$ sont coordonnée par coordonnée.
+\end{thbox}
+
+\begin{rembox}[{Origine}]
+Geoffrey Hinton a présenté RMSProp dans la \emph{lecture 6e} de son cours
+Coursera \emph{Neural Networks for Machine Learning} (2012), sans
+publication formelle. L'idée est de \og{}diviser le gradient par la
+racine d'une moyenne courante de gradients au carré\fg{}.
+\end{rembox}
+
+\paragraph{Lecture intuitive.}
+$\vs_t$ est l'EWMA des $g_t^{2}$ (composante par composante). Donc
+$\sqrt{\vs_t}$ approche l'\emph{écart-type courant} du gradient sur
+chaque coordonnée. La règle de mise à jour
+$\paramt = \paramtm - \lr\, g_t / \sqrt{\vs_t}$ \emph{normalise} le
+gradient : peu importe l'échelle absolue, le pas effectif est de l'ordre
+de $\lr$ par coordonnée.
+
+\begin{exbox}[{RMSProp sur la quadratique 2D}]
+Toujours $\loss(\vx) = \tfrac{1}{2}(x_1^2 + 10 x_2^2)$, $\vx_0=(10,1)$,
+$\lr=0{.}1$, $\beta=0{.}9$, $\varepsilon=10^{-8}$.
+\[
+\begin{aligned}
+g_1 &= (10, 10),\quad
+\vs_1 = 0{.}1\,(100, 100) = (10, 10),\\
+& \sqrt{\vs_1} \approx (3{.}162,\, 3{.}162),\\
+\vx_1 &= (10,1) - 0{.}1\,(10,10)/(3{.}162,3{.}162)
+       \approx (10,1) - (0{.}316,\,0{.}316) = (9{.}684,\, 0{.}684).
+\end{aligned}
+\]
+Le pas effectif est \emph{le même} sur les deux coordonnées
+$\bigl(\approx 0{.}316\bigr)$, alors que le gradient sur $x_2$ était
+dix fois plus grand. RMSProp égalise donc l'échelle des mises à jour ;
+sur la quadratique anisotrope, on obtient une descente quasi-isotrope.
+\end{exbox}
+
+% =========================================================
+\section{Adam}
+\label{sec:adam}
+
+\begin{thbox}[{Adam, Kingma \& Ba (2014)}]
+\label{th:adam}
+Avec $\beta_1, \beta_2 \in [0,1)$, $\lr > 0$, $\varepsilon > 0$
+(typiquement $\beta_1 = 0{.}9$, $\beta_2 = 0{.}999$, $\varepsilon = 10^{-8}$),
+l'algorithme \emph{Adam} (\emph{Adaptive Moment Estimation}) est défini
+par $\vm_0 = \vv_0 = 0$ et, à chaque itération $t \geq 1$ :
+\[
+  \boxed{\;
+  \begin{aligned}
+    \vm_t &= \beta_1\, \vm_{t-1} + (1-\beta_1)\, g_t, \\
+    \vv_t &= \beta_2\, \vv_{t-1} + (1-\beta_2)\, g_t \odot g_t, \\
+    \widehat{\vm}_t &= \dfrac{\vm_t}{1 - \beta_1^{t}},
+    \qquad
+    \widehat{\vv}_t = \dfrac{\vv_t}{1 - \beta_2^{t}}, \\
+    \paramt &= \paramtm - \lr\, \dfrac{\widehat{\vm}_t}{\sqrt{\widehat{\vv}_t} + \varepsilon}.
+  \end{aligned}
+  \;}
+\]
+\end{thbox}
+
+\begin{rembox}[{Origine}]
+Diederik Kingma et Jimmy Lei Ba, \emph{Adam: A Method for Stochastic
+Optimization} (ICLR 2015, \emph{arXiv:1412.6980}, décembre 2014). C'est
+aujourd'hui l'optimiseur par défaut dans la plupart des bibliothèques
+de Deep Learning.
+\end{rembox}
+
+\begin{propbox}[{Lecture d'Adam}]
+\label{prop:adam-decomp}
+Adam combine deux EWMA :
+\begin{enumerate}
+  \item $\vm_t$ = EWMA des gradients $g_t$ (l'idée de Momentum) ;
+  \item $\vv_t$ = EWMA des gradients au carré $g_t \odot g_t$
+        (l'idée de RMSProp) ;
+\end{enumerate}
+toutes deux corrigées du biais initial via $\widehat{\vm}_t$ et
+$\widehat{\vv}_t$ (proposition~\ref{prop:ewma-bias}). La règle de mise
+à jour s'interprète comme \og{}direction de Momentum, divisée par
+l'écart-type courant\fg{}.
+\end{propbox}
+
+\begin{exbox}[{Adam sur la quadratique 2D, premier pas}]
+\label{ex:adam-step1}
+Mêmes données : $\loss = \tfrac{1}{2}(x_1^2 + 10 x_2^2)$,
+$\vx_0 = (10, 1)$, $\lr = 0{.}1$, $\beta_1 = 0{.}9$, $\beta_2 = 0{.}999$,
+$\varepsilon = 10^{-8}$. Itération $t=1$ : $g_1 = (10, 10)$.
+\[
+\begin{aligned}
+\vm_1 &= 0{.}9 \cdot 0 + 0{.}1\,(10, 10) = (1, 1),\\
+\vv_1 &= 0{.}999 \cdot 0 + 0{.}001\,(100, 100) = (0{.}1, 0{.}1),\\
+\widehat{\vm}_1 &= (1, 1)\,/\,(1 - 0{.}9) = (10, 10),\\
+\widehat{\vv}_1 &= (0{.}1, 0{.}1)\,/\,(1 - 0{.}999) = (100, 100),\\
+\sqrt{\widehat{\vv}_1} &= (10, 10),\\
+\vx_1 &= (10, 1) - 0{.}1\, \dfrac{(10, 10)}{(10, 10) + 10^{-8}}
+       \approx (10, 1) - (0{.}1,\, 0{.}1) = (9{.}9,\, 0{.}9).
+\end{aligned}
+\]
+Effet immédiat de la \emph{correction de biais} : sans elle, on aurait
+divisé $\vm_1 = (1,1)$ par $\sqrt{\vv_1} \approx (0{.}316, 0{.}316)$,
+soit un pas effectif de $0{.}316$ en lieu et place du pas
+$0{.}1$ \emph{réellement attendu} de la formule.
+\end{exbox}
+
+\begin{rembox}[{Adam et la décroissance du pas}]
+Bien que Adam adapte le pas par coordonnée, il reste utile en pratique
+de \emph{décroître} le pas global $\lr$ au cours de l'entraînement. Les
+stratégies courantes sont :
+\begin{enumerate}
+  \item \textbf{Time-based} : $\lr_t = \lr_0 / (1 + d\,t)$.
+  \item \textbf{Step decay} : on divise $\lr$ par $\gamma \in (0,1)$
+        toutes les $K$ époques.
+  \item \textbf{Exponential decay} : $\lr_t = \lr_0 \exp(-k\,t)$.
+  \item \textbf{Cosine schedule} : $\lr_t = \tfrac{\lr_0}{2}\bigl(1+\cos(\pi t/T)\bigr)$.
+\end{enumerate}
+On peut aussi utiliser un \emph{warmup} : pas qui croît linéairement
+durant les premières époques avant la décroissance principale.
+\end{rembox}
+
+\begin{rembox}[{Variantes notables}]
+\begin{itemize}
+  \item \textbf{AdamW} (Loshchilov \& Hutter, 2019) : sépare la
+        régularisation L2 (weight decay) du gradient pour la rendre
+        compatible avec le pas adaptatif d'Adam.
+  \item \textbf{AMSGrad} (Reddi \emph{et al.}, 2018) : remplace
+        $\widehat{\vv}_t$ par le maximum cumulé pour stabiliser la
+        convergence.
+  \item \textbf{Nadam} (Dozat, 2016) : Adam avec gradient évalué \emph{à
+        l'avance} (idée de Nesterov).
+\end{itemize}
+\end{rembox}
+
+% =========================================================
+\section*{Synthèse}
+\addcontentsline{toc}{section}{Synthèse}
+
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+                     & \textbf{GD}      & \textbf{Momentum} & \textbf{RMSProp} & \textbf{Adam} \\
+\midrule
+EWMA des $g_t$       & ---              & oui ($\beta$)     & ---              & oui ($\beta_1$) \\
+EWMA des $g_t^2$     & ---              & ---               & oui ($\beta$)    & oui ($\beta_2$) \\
+Pas adaptatif coord. & non              & non               & oui              & oui \\
+Correction de biais  & ---              & ---               & ---              & oui \\
+Mémoire (par param.) & $0$              & $1$               & $1$              & $2$ \\
+Année / auteurs      & 1847 (Cauchy)    & 1964 (Polyak)     & 2012 (Hinton)    & 2014 (Kingma--Ba) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\medskip
+\noindent\textbf{Recommandations pratiques.}
+\begin{itemize}
+  \item En pratique, démarrer avec Adam ($\lr = 10^{-3}$,
+        $\beta_1 = 0{.}9$, $\beta_2 = 0{.}999$, $\varepsilon = 10^{-8}$)
+        donne souvent une bonne base de référence.
+  \item Sur des modèles de vision où la régularisation est essentielle
+        (ResNet, ViT), AdamW est désormais le standard.
+  \item Pour les modèles très bien étudiés (CNN simples, modèles de
+        régression), un SGD avec Momentum bien réglé peut généraliser
+        mieux qu'Adam au prix d'un effort de tuning.
+\end{itemize}
