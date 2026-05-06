@@ -1,0 +1,43 @@
+% =========================================================
+% Test de compilation de l'étape 1 — slides Metropolis 16:9
+% Vérifie : préambule + macros + page de titre + un frame.
+% Compilation : pdflatex skeleton-slides.tex (deux fois)
+% =========================================================
+\documentclass[aspectratio=169]{beamer}
+
+\input{../preamble/slides-preamble.tex}
+
+\title[\moduleNom]{\moduleNom}
+\subtitle{Skeleton de compilation --- Étape 1}
+\author{\auteurNom \\ \footnotesize\auteurEmail}
+\institute{\auteurInstitution}
+\date{\anneeUniversitaire}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Plan du module}
+  \begin{enumerate}
+    \item Optimizers (Moving Avg, EWMA, GD, Momentum, RMSProp, Adam)
+    \item Réseaux récurrents (RNN, GRU, LSTM)
+    \item Attention \& Transformers
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Skeleton compilé}
+  \begin{infobox}
+    Le préambule \texttt{slides-preamble.tex} et les macros communes
+    \texttt{macros.tex} sont chargés correctement.
+  \end{infobox}
+
+  \[
+    \loss(\param) \quad ; \quad \param_{t+1} = \paramt - \lr \, \grad \loss(\paramt).
+  \]
+
+  Auteur : \auteurNom\ -- \auteurEmail.
+\end{frame}
+
+\end{document}

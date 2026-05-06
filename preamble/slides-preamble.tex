@@ -1,0 +1,82 @@
+% =========================================================
+% Préambule Beamer — Module Optimisation numérique
+% Thème Metropolis, aspect ratio 16:9
+% Auteur : Aymen Ben Brik (aymen.benbrik@esprit.tn)
+% Esprit School of Business
+%
+% À inclure depuis chaque chapitreX/slides.tex via :
+%   \input{../preamble/slides-preamble.tex}
+% APRÈS la ligne \documentclass[aspectratio=169]{beamer}.
+% =========================================================
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{amsmath, amssymb, mathtools, bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{colortbl}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, calc, shapes, fit, backgrounds, matrix, decorations.pathreplacing}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+
+% --- Thème ---
+\usetheme{metropolis}
+\setbeamertemplate{navigation symbols}{}
+\metroset{block=fill}
+
+% --- Couleurs Metropolis personnalisées (sobres) ---
+\definecolor{espritBlue}{RGB}{30, 60, 110}
+\definecolor{espritAccent}{RGB}{200, 80, 30}
+\setbeamercolor{progress bar}{fg=espritAccent}
+\setbeamercolor{title separator}{fg=espritAccent}
+\setbeamercolor{frametitle}{bg=espritBlue}
+
+% --- Listings Python avec literate UTF-8 enrichi ---
+\definecolor{codebg}{RGB}{248,248,248}
+\definecolor{codeframe}{RGB}{220,220,220}
+\definecolor{keyword}{RGB}{0,82,155}
+\definecolor{comment}{RGB}{88,110,117}
+\definecolor{string}{RGB}{133,153,0}
+
+\lstdefinestyle{pythonstyle}{
+  language=Python,
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{keyword}\bfseries,
+  commentstyle=\color{comment}\itshape,
+  stringstyle=\color{string},
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  frameround=tttt,
+  breaklines=true,
+  showstringspaces=false,
+  tabsize=2,
+  literate=
+    {é}{{\'e}}1 {è}{{\`e}}1 {ê}{{\^e}}1 {ë}{{\"e}}1
+    {à}{{\`a}}1 {â}{{\^a}}1 {î}{{\^i}}1 {ï}{{\"i}}1
+    {ô}{{\^o}}1 {ö}{{\"o}}1 {ù}{{\`u}}1 {û}{{\^u}}1
+    {ü}{{\"u}}1 {ç}{{\c{c}}}1 {²}{{$^2$}}1 {³}{{$^3$}}1
+    {°}{{${}^\circ$}}1
+    {α}{{$\alpha$}}1 {β}{{$\beta$}}1 {γ}{{$\gamma$}}1
+    {δ}{{$\delta$}}1 {θ}{{$\theta$}}1 {λ}{{$\lambda$}}1
+    {μ}{{$\mu$}}1 {σ}{{$\sigma$}}1 {ε}{{$\varepsilon$}}1
+    {η}{{$\eta$}}1 {ρ}{{$\rho$}}1 {τ}{{$\tau$}}1
+    {∇}{{$\nabla$}}1 {→}{{$\rightarrow$}}1
+    {≤}{{$\leq$}}1 {≥}{{$\geq$}}1 {≈}{{$\approx$}}1
+}
+\lstset{style=pythonstyle}
+
+% --- Macros communes ---
+\input{../preamble/macros.tex}
+
+% --- tcolorbox boxes pour les slides (compactes) ---
+\newtcolorbox{infobox}[1][]{enhanced, colback=espritBlue!5, colframe=espritBlue,
+  boxrule=0.4pt, arc=2pt, left=4pt, right=4pt, top=2pt, bottom=2pt, #1}
+\newtcolorbox{warnbox}[1][]{enhanced, colback=espritAccent!5, colframe=espritAccent,
+  boxrule=0.4pt, arc=2pt, left=4pt, right=4pt, top=2pt, bottom=2pt, #1}

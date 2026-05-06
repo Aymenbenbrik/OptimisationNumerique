@@ -1,0 +1,699 @@
+\documentclass[aspectratio=169]{beamer}
+
+% =========================
+% Packages
+% =========================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{amsmath, amssymb, bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+%\usetikzlibrary{matrix,positioning}
+%\usetikzlibrary{matrix}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, calc, shapes, fit, backgrounds, matrix}
+\usepackage{listings}
+\usepackage{xcolor}
+
+% =========================
+% Theme
+% =========================
+\usetheme{Madrid}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+
+% =========================
+% Listings (Python)
+% =========================
+\definecolor{codebg}{RGB}{248,248,248}
+\definecolor{codeframe}{RGB}{220,220,220}
+\definecolor{keyword}{RGB}{0,82,155}
+\definecolor{comment}{RGB}{88,110,117}
+\definecolor{string}{RGB}{133,153,0}
+
+\lstdefinestyle{pythonstyle}{
+  language=Python,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{keyword}\bfseries,
+  commentstyle=\color{comment}\itshape,
+  stringstyle=\color{string},
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  frameround=tttt,
+  breaklines=true,
+  showstringspaces=false,
+  tabsize=2
+}
+\lstset{style=pythonstyle}
+
+% =========================
+% Macros
+% =========================
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\softmax}{\mathrm{softmax}}
+\newcommand{\Att}{\mathrm{Attention}}
+\newcommand{\MHA}{\mathrm{MultiHead}}
+\newcommand{\LN}{\mathrm{LayerNorm}}
+\newcommand{\FFN}{\mathrm{FFN}}
+
+% =========================
+% Title info
+% =========================
+\title[Attention en DL]{Mécanisme d'Attention en Deep Learning}
+\subtitle{Version longue : intuition, maths, schémas, Transformers et code}
+\author{Cours --- Deep Learning}
+\date{\today}
+
+\begin{document}
+
+% ---------- Title ----------
+\begin{frame}
+  \titlepage
+\end{frame}
+
+% ---------- Plan ----------
+\begin{frame}{Plan du cours}
+\begin{enumerate}
+  \item Motivation et limites des RNN/LSTM
+  \item Définitions : Q, K, V et vue générale
+  \item Attention additive vs dot-product
+  \item Formulation mathématique complète (scaled dot-product)
+  \item Self-attention, masques et causalité
+  \item Multi-Head Attention et projections
+  \item Transformer block : résidus, normalisation, FFN
+  \item Encodage positionnel (positional encoding)
+  \item Complexité et points pratiques (stabilité, régularisation)
+  \item Exemples (NLP / vision / séries temporelles)
+  \item Codes Keras/TensorFlow : attention, self-attention, MHA
+  \item Mini-projet : prédiction de série temporelle avec attention
+\end{enumerate}
+\end{frame}
+
+% =========================
+\section{Motivation}
+% =========================
+
+\begin{frame}{Motivation : pourquoi l'attention ?}
+\begin{itemize}
+  \item Les séquences longues posent problème : traduction, résumé, audio, séries temporelles, etc.
+  \item RNN/LSTM : propagation séquentielle $\Rightarrow$ difficile de capturer des dépendances longues.
+  \item Un encodeur RNN classique résume toute la séquence dans un état $h_T$ :
+  \[
+  c \approx h_T
+  \]
+  \item \textbf{Goulot d'étranglement} : information compressée dans un vecteur fixe.
+\end{itemize}
+
+\begin{block}{Idée centrale}
+Construire un contexte \textbf{adaptatif} : combinaison pondérée des états \emph{les plus pertinents}.
+\end{block}
+\end{frame}
+
+\begin{frame}{Motivation : attention dans encodeur-décodeur}
+Schéma (traduction / seq2seq) : le décodeur choisit quelles parties de l'encodeur utiliser.
+\centering
+\includegraphics[width=0.9\textwidth]{frame4.png}
+
+\end{frame}
+
+\begin{frame}{Exemple : séries temporelles}
+\begin{itemize}
+  \item Pour prédire $x_{t+1}$ à partir d'une fenêtre $[x_{t-L+1},\dots,x_t]$ :
+  \item Les retards (lags) n'ont pas tous la même importance.
+  \item L'attention apprend des poids $\alpha_i$ sur les états cachés $h_i$.
+\end{itemize}
+
+\[
+c = \sum_{i=1}^{L} \alpha_i h_i,\qquad \hat{x}_{t+1} = g(c)
+\]
+
+\end{frame}
+
+% =========================
+\section{Définitions et vue générale}
+% =========================
+
+\begin{frame}{Définitions : Query, Key, Value}
+\begin{itemize}
+  \item \textbf{Query} $Q$ : représentation de la requête (besoin courant).
+  \item \textbf{Key} $K$ : représentation pour comparer / indexer.
+  \item \textbf{Value} $V$ : contenu à agréger.
+\end{itemize}
+
+\begin{block}{Vue générale}
+Comparer $Q$ à $K$ $\rightarrow$ obtenir des poids $\alpha$ $\rightarrow$ sommer les $V$ pondérés.
+\end{block}
+\end{frame}
+
+\begin{frame}{Schéma pédagogique : Q/K/V}
+\begin{center}
+\begin{tikzpicture}[>=Latex, node distance=1.1cm]
+\tikzstyle{box}=[draw, rounded corners, minimum width=2.0cm, minimum height=0.9cm, align=center]
+\tikzstyle{big}=[draw, rounded corners, minimum width=3.2cm, minimum height=1.0cm, align=center]
+
+\node[box] (Q) {Query\\$Q$};
+\node[box, right=2.7cm of Q] (K) {Keys\\$K$};
+\node[box, below=1.2cm of K] (V) {Values\\$V$};
+
+\node[big, right=2.7cm of K] (score) {Scores\\$S$};
+\node[big, below=1.2cm of score] (alpha) {Poids\\$\alpha$};
+\node[big, below=1.2cm of alpha] (ctx) {Contexte\\$C$};
+
+\draw[->] (Q) -- (score);
+\draw[->] (K) -- (score);
+\draw[->] (score) -- node[right]{softmax} (alpha);
+\draw[->] (alpha) -- (ctx);
+\draw[->] (V) -- (ctx);
+\end{tikzpicture}
+\end{center}
+\end{frame}
+
+% =========================
+\section{Attention additive vs dot-product}
+% =========================
+
+\begin{frame}{Attention additive (Bahdanau)}
+Score non-linéaire (attention additive) :
+\[
+e_{t,i} = \bm{v}^\top \tanh\left(W_s s_t + W_h h_i\right)
+\]
+Puis :
+\[
+\alpha_{t,i} = \frac{\exp(e_{t,i})}{\sum_j \exp(e_{t,j})},\qquad
+c_t = \sum_i \alpha_{t,i} h_i
+\]
+
+\begin{itemize}
+  \item Fonction de score plus flexible (MLP).
+  \item Coût plus élevé que le produit scalaire.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Dot-product attention (Luong)}
+Score par produit scalaire :
+\[
+e_{t,i} = s_t^\top h_i
+\]
+ou une version bilinéaire :
+\[
+e_{t,i} = s_t^\top W h_i
+\]
+
+\begin{block}{Comparaison rapide}
+\begin{itemize}
+  \item Additive : plus expressive, souvent utile pour petites dimensions.
+  \item Dot-product : plus rapide, très adaptée au calcul matriciel / GPU.
+\end{itemize}
+\end{block}
+\end{frame}
+
+% =========================
+\section{Scaled dot-product attention}
+% =========================
+
+\begin{frame}{Scaled Dot-Product Attention : formulation}
+Soit $Q\in\R^{n_q\times d_k}$, $K\in\R^{n_k\times d_k}$, $V\in\R^{n_k\times d_v}$ :
+
+\[
+\Att(Q,K,V)=\softmax\left(\frac{QK^\top}{\sqrt{d_k}}\right)V
+\]
+
+\begin{itemize}
+  \item $QK^\top$ : scores (similarités)
+  \item division par $\sqrt{d_k}$ : stabilisation des valeurs (évite saturation softmax)
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Pourquoi le facteur $\frac{1}{\sqrt{d_k}}$ ?}
+Si $q,k$ ont des composantes iid centrées, alors :
+\[
+q^\top k = \sum_{\ell=1}^{d_k} q_\ell k_\ell
+\]
+La variance du score croît avec $d_k$ $\Rightarrow$ scores trop grands $\Rightarrow$ softmax saturée.
+
+\begin{block}{Effet}
+La mise à l'échelle réduit la variance $\Rightarrow$ gradients plus stables.
+\end{block}
+\end{frame}
+
+\begin{frame}{Schéma : matrice d'attention}
+\begin{center}
+\begin{tikzpicture}[>=Latex, node distance=1.0cm]
+\tikzstyle{mat}=[draw, rounded corners, minimum width=3.3cm, minimum height=1.4cm, align=center]
+
+\node[mat] (S) {$S=\frac{QK^\top}{\sqrt{d_k}}$};
+\node[mat, right=of S] (A) {$A=\softmax(S)$};
+\node[mat, right=of A] (Z) {$Z=AV$};
+
+\draw[->] (S) -- node[above]{normalisation} (A);
+\draw[->] (A) -- node[above]{agrégation} (Z);
+
+\node[below=0.3cm of S] {\small $S\in\R^{n_q\times n_k}$};
+\node[below=0.3cm of A] {\small $A\in\R^{n_q\times n_k}$};
+\node[below=0.3cm of Z] {\small $Z\in\R^{n_q\times d_v}$};
+\end{tikzpicture}
+\end{center}
+\end{frame}
+
+% =========================
+\section{Self-attention, masques et causalité}
+% =========================
+
+\begin{frame}{Self-attention}
+Entrée $X\in\R^{n\times d}$ et matrices apprises :
+\[
+Q=XW^Q,\quad K=XW^K,\quad V=XW^V
+\]
+\[
+Z = \Att(Q,K,V)
+\]
+
+\begin{itemize}
+  \item Chaque position compare sa requête aux clés de toutes les positions.
+  \item Dépendances globales en une opération (pas de récursion temporelle).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Masquage causal (attention auto-régressive)}
+Pour générer $x_t$, on ne doit pas regarder le futur $(t+1,\dots)$.
+
+On ajoute un masque $M$ :
+\[
+\Att(Q,K,V)=\softmax\left(\frac{QK^\top + M}{\sqrt{d_k}}\right)V
+\]
+où
+\[
+M_{ij}=
+\begin{cases}
+0 & \text{si } j\le i\\
+-\infty & \text{si } j>i
+\end{cases}
+\]
+
+\begin{block}{Conséquence}
+La softmax met une probabilité nulle sur le futur.
+\end{block}
+\end{frame}
+
+\begin{frame}{Schéma : masque triangulaire}
+\begin{center}
+\begin{tikzpicture}[>=Latex, x=0.5cm, y=0.5cm]
+
+% paramètres
+\def\N{5}
+
+% grille + remplissage : triangle supérieur masqué (col > row)
+\foreach \row in {1,...,\N}{
+  \foreach \col in {1,...,\N}{
+    % coordonnées (col,row) -> on inverse y pour avoir la première ligne en haut
+    \pgfmathtruncatemacro{\yy}{\N-\row}
+    \ifnum\col>\row\relax
+      \fill[gray!30] (\col-1,\yy) rectangle (\col,\yy+1);
+    \else
+      \fill[white]   (\col-1,\yy) rectangle (\col,\yy+1);
+    \fi
+    \draw (\col-1,\yy) rectangle (\col,\yy+1);
+  }
+}
+
+% légende
+\node at (2.5,-0.7) {\small Gris : positions masquées ($j>i$) \quad Blanc : autorisées};
+
+\end{tikzpicture}
+\end{center}
+\end{frame}
+
+
+
+% =========================
+\section{Multi-Head Attention}
+% =========================
+
+\begin{frame}{Multi-Head Attention (MHA)}
+Au lieu d'une seule projection, on utilise $H$ têtes :
+\[
+\text{head}_h=\Att(QW_h^Q, KW_h^K, VW_h^V)
+\]
+\[
+\MHA(Q,K,V)=\mathrm{Concat}(\text{head}_1,\dots,\text{head}_H)W^O
+\]
+
+\begin{itemize}
+  \item Plusieurs sous-espaces appris.
+  \item Peut capturer divers types de relations simultanément.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Schéma : Multi-Head (détaillé)}
+\begin{center}
+\begin{tikzpicture}[>=Latex, node distance=0.85cm]
+\tikzstyle{box}=[draw, rounded corners, minimum width=2.4cm, minimum height=0.85cm, align=center]
+\tikzstyle{small}=[draw, rounded corners, minimum width=2.4cm, minimum height=0.7cm, align=center]
+\tikzstyle{tinybox}=[draw, rounded corners, minimum width=2.1cm, minimum height=0.6cm, align=center]
+
+\node[box] (in) {$X$};
+\node[tinybox, below left=0.7cm and 1.4cm of in] (p1) {$W^Q_1,W^K_1,W^V_1$};
+\node[tinybox, below=0.7cm of in] (p2) {$W^Q_2,W^K_2,W^V_2$};
+\node[tinybox, below right=0.7cm and 1.4cm of in] (pH) {$W^Q_H,W^K_H,W^V_H$};
+
+\node[small, below=0.85cm of p1] (h1) {head 1\\$\Att(\cdot)$};
+\node[small, below=0.85cm of p2] (h2) {head 2\\$\Att(\cdot)$};
+\node[small, below=0.85cm of pH] (h3) {head $H$\\$\Att(\cdot)$};
+
+\node[box, below=1.0cm of h2] (cat) {Concat};
+\node[box, below=0.8cm of cat] (wo) {$W^O$};
+\node[box, below=0.8cm of wo] (out) {Sortie};
+
+\draw[->] (in) -- (p1);
+\draw[->] (in) -- (p2);
+\draw[->] (in) -- (pH);
+
+\draw[->] (p1) -- (h1);
+\draw[->] (p2) -- (h2);
+\draw[->] (pH) -- (h3);
+
+\draw[->] (h1) -- (cat);
+\draw[->] (h2) -- (cat);
+\draw[->] (h3) -- (cat);
+
+\draw[->] (cat) -- (wo);
+\draw[->] (wo) -- (out);
+
+\end{tikzpicture}
+\end{center}
+\end{frame}
+% =========================
+\section{Transformer block}
+% =========================
+
+\begin{frame}{Transformer block : vue d'ensemble}
+Un bloc Transformer (encodeur) :
+\[
+X \rightarrow \MHA \rightarrow \text{Add \& Norm} \rightarrow \FFN \rightarrow \text{Add \& Norm}
+\]
+
+\begin{center}
+\begin{tikzpicture}[>=Latex, node distance=0.9cm]
+\tikzstyle{box}=[draw, rounded corners, minimum width=6.0cm, minimum height=0.85cm, align=center]
+
+\node[box] (x) {Entrée $X$};
+\node[box, below=of x] (mha) {Multi-Head Attention};
+\node[box, below=of mha] (an1) {Add \& Norm (résidu + $\LN$)};
+\node[box, below=of an1] (ffn) {FFN : $\sigma(XW_1+b_1)W_2+b_2$};
+\node[box, below=of ffn] (an2) {Add \& Norm};
+
+\draw[->] (x) -- (mha);
+\draw[->] (mha) -- (an1);
+\draw[->] (an1) -- (ffn);
+\draw[->] (ffn) -- (an2);
+\end{tikzpicture}
+\end{center}
+\end{frame}
+
+\begin{frame}{Résidus et normalisation}
+\begin{itemize}
+  \item Résidu : facilite l'entraînement de réseaux profonds.
+  \[
+  Y = X + \mathrm{Sublayer}(X)
+  \]
+  \item LayerNorm : stabilise les activations.
+  \[
+  \LN(x)=\frac{x-\mu}{\sqrt{\sigma^2+\epsilon}}\gamma+\beta
+  \]
+  \item Dropout souvent appliqué dans MHA et FFN.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Feed-Forward Network (FFN)}
+Appliqué indépendamment à chaque position :
+\[
+\FFN(x)=\sigma(xW_1+b_1)W_2+b_2
+\]
+
+\begin{itemize}
+  \item $\sigma$ : ReLU / GELU
+  \item augmente la capacité non-linéaire
+  \item dimension interne souvent plus grande (ex: $d_{ff}=4d$)
+\end{itemize}
+\end{frame}
+
+% =========================
+\section{Encodage positionnel}
+% =========================
+
+\begin{frame}{Pourquoi l'encodage positionnel ?}
+L'attention pure est permutation-invariante : si on permute les tokens, les mêmes paires peuvent être comparées.
+
+On ajoute une information de position :
+\[
+X' = X + P
+\]
+
+\begin{block}{Deux approches}
+\begin{itemize}
+  \item Encodage fixe sinusoïdal
+  \item Encodage appris (embedding positionnel)
+\end{itemize}
+\end{block}
+\end{frame}
+
+\begin{frame}{Encodage sinusoïdal (formules)}
+Pour position $pos$ et dimension $i$ :
+\[
+PE(pos,2i)=\sin\left(\frac{pos}{10000^{2i/d}}\right),\quad
+PE(pos,2i+1)=\cos\left(\frac{pos}{10000^{2i/d}}\right)
+\]
+
+\begin{itemize}
+  \item Permet au modèle d'extrapoler à des longueurs non vues.
+  \item Les différences de positions sont représentables.
+\end{itemize}
+\end{frame}
+
+% =========================
+\section{Complexité et points pratiques}
+% =========================
+
+\begin{frame}{Complexité}
+Pour une séquence de longueur $n$ :
+\begin{itemize}
+  \item Calcul des scores $QK^\top$ : coût $O(n^2 d)$
+  \item Mémoire de la matrice d'attention : $O(n^2)$
+\end{itemize}
+
+\begin{block}{Conséquence}
+Pour très longues séquences : besoin d'optimisations (sparse attention, linéaire, chunking, etc.).
+\end{block}
+\end{frame}
+
+\begin{frame}{Stabilité et bonnes pratiques}
+\begin{itemize}
+  \item Mise à l'échelle $\frac{1}{\sqrt{d_k}}$ pour la stabilité.
+  \item Masques (padding, causal) pour gérer longueurs variables et auto-régression.
+  \item Dropout sur l'attention : régularisation.
+  \item Normalisation et résidus : entraînement stable en profondeur.
+\end{itemize}
+\end{frame}
+
+% =========================
+\section{Exemples d'applications}
+% =========================
+
+\begin{frame}{Applications typiques}
+\begin{itemize}
+  \item \textbf{NLP} : traduction, résumé, QA, modèles de langage.
+  \item \textbf{Vision} : Vision Transformers (ViT), segmentation.
+  \item \textbf{Audio} : ASR, séparation de sources.
+  \item \textbf{Séries temporelles} : prévision, détection d'anomalies.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Attention en séries temporelles : intuition}
+\begin{itemize}
+  \item L'attention peut apprendre à :
+  \begin{itemize}
+    \item se concentrer sur des retards spécifiques (lags)
+    \item capturer la saisonnalité (ex: $t-24$, $t-168$)
+    \item ignorer le bruit
+  \end{itemize}
+  \item Visualiser $\alpha$ donne une idée des \emph{pas de temps importants}.
+\end{itemize}
+\end{frame}
+
+% =========================
+
+\section{Code (Keras/TensorFlow)}
+% =========================
+
+\begin{frame}[fragile=singleslide]{Code : Attention Keras (base)}
+\begin{lstlisting}
+import tensorflow as tf
+from tensorflow.keras.layers import Input, Attention
+from tensorflow.keras.models import Model
+
+T, d = 20, 64
+q = Input(shape=(T, d))
+v = Input(shape=(T, d))
+
+ctx = Attention()([q, v])   # (batch, T, d)
+model = Model([q, v], ctx)
+model.summary()
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile=singleslide]{Code : LSTM + Self-Attention (régression)}
+\begin{lstlisting}
+import tensorflow as tf
+from tensorflow.keras.layers import Input, LSTM, Dense, Attention
+from tensorflow.keras.models import Model
+
+T = 32
+inputs = Input(shape=(T, 1))
+h = LSTM(64, return_sequences=True)(inputs)
+
+a = Attention()([h, h])        # self-attention
+context = a[:, -1, :]          # dernier pas de temps
+out = Dense(1)(context)
+
+model = Model(inputs, out)
+model.compile(optimizer="adam", loss="mse")
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile=singleslide]{Code : couche attention custom (retourne aussi les poids)}
+\begin{lstlisting}
+import tensorflow as tf
+from tensorflow.keras.layers import Layer
+
+class DotAttention(Layer):
+    def call(self, q, k, v, mask=None):
+        scores = tf.matmul(q, k, transpose_b=True)  # (B, Tq, Tk)
+        if mask is not None:
+            scores += (mask * -1e9)
+        w = tf.nn.softmax(scores, axis=-1)          # (B, Tq, Tk)
+        ctx = tf.matmul(w, v)                       # (B, Tq, d)
+        return ctx, w
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile=singleslide]{Code : exemple d'utilisation (weights visualisables)}
+\begin{lstlisting}
+q = tf.random.normal((8, 1, 64))
+k = tf.random.normal((8, 32, 64))
+v = tf.random.normal((8, 32, 64))
+
+att = DotAttention()
+ctx, w = att(q, k, v)
+
+print(ctx.shape)  # (8, 1, 64)
+print(w.shape)    # (8, 1, 32)
+\end{lstlisting}
+\end{frame}
+
+% =========================
+\section{Mini-projet : séries temporelles}
+% =========================
+
+\begin{frame}{Mini-projet : objectif}
+\begin{block}{Objectif}
+Construire un notebook qui prédit une série temporelle (synthétique ou réelle) avec un modèle LSTM+Attention.
+\end{block}
+
+\begin{itemize}
+  \item Création des fenêtres temporelles
+  \item Entraînement (train/val/test chronologique)
+  \item Évaluation (MSE/MAE)
+  \item Visualisation des prédictions et (optionnel) des poids d'attention
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile=singleslide]{Code : création des fenêtres}
+\begin{lstlisting}
+import numpy as np
+
+def make_windows(series, L=32):
+    X, y = [], []
+    for t in range(len(series)-L):
+        X.append(series[t:t+L])
+        y.append(series[t+L])
+    X = np.array(X)[..., None]  # (N, L, 1)
+    y = np.array(y)             # (N,)
+    return X, y
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile=singleslide]{Code : série synthétique (sin + bruit)}
+\begin{lstlisting}
+import numpy as np
+
+t = np.arange(0, 1500)
+series = np.sin(0.02*t) + 0.5*np.random.randn(len(t))
+
+X, y = make_windows(series, L=32)
+
+# split chronologique
+n = len(X)
+train_end = int(0.7*n)
+val_end   = int(0.85*n)
+
+X_train, y_train = X[:train_end], y[:train_end]
+X_val, y_val     = X[train_end:val_end], y[train_end:val_end]
+X_test, y_test   = X[val_end:], y[val_end:]
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile=singleslide]{Code : modèle LSTM + Attention (série temporelle)}
+\begin{lstlisting}
+import tensorflow as tf
+from tensorflow.keras.layers import Input, LSTM, Dense, Attention
+from tensorflow.keras.models import Model
+
+L = 32
+inputs = Input(shape=(L, 1))
+h = LSTM(64, return_sequences=True)(inputs)
+
+a = Attention()([h, h])     # (B, L, 64)
+context = a[:, -1, :]       # (B, 64)
+out = Dense(1)(context)
+
+model = Model(inputs, out)
+model.compile(optimizer="adam", loss="mse")
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile=singleslide]{Code : entraînement et prédiction}
+\begin{lstlisting}
+history = model.fit(
+    X_train, y_train,
+    validation_data=(X_val, y_val),
+    epochs=20,
+    batch_size=32
+)
+
+y_pred = model.predict(X_test).squeeze()
+\end{lstlisting}
+\end{frame}
+
+% =========================
+\section{Conclusion}
+% =========================
+
+\begin{frame}{Conclusion}
+\begin{itemize}
+  \item Attention : mécanisme de pondération dynamique (contexte adaptatif).
+  \item Scaled dot-product : calcul matriciel efficace.
+  \item Self-attention + masques : base des modèles auto-régressifs.
+  \item Multi-head + blocs Transformer : architecture moderne dominante.
+  \item En séries temporelles : meilleure capture de dépendances longues + interprétabilité via poids.
+\end{itemize}
+
+\begin{block}{Suite}
+TP : notebook complet + visualisation des poids d'attention sur des lags importants.
+\end{block}
+\end{frame}
+
+
+\end{document}

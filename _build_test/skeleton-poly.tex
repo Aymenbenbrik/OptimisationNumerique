@@ -1,0 +1,66 @@
+% =========================================================
+% Test de compilation de l'étape 1 — polycopié book
+% Vérifie : préambule poly + tcolorbox + fancyhdr + macros
+% Compilation : pdflatex skeleton-poly.tex (deux fois)
+% =========================================================
+\documentclass[a4paper,11pt,oneside]{book}
+
+\input{../preamble/poly-preamble.tex}
+
+\title{\moduleNom}
+\author{\auteurNom\\\auteurEmail\\\auteurInstitution}
+\date{\anneeUniversitaire}
+
+\begin{document}
+
+\frontmatter
+\maketitle
+
+\tableofcontents
+
+\mainmatter
+
+\chapter*{Skeleton --- Étape 1}
+\addcontentsline{toc}{chapter}{Skeleton --- Étape 1}
+
+Ce fichier valide la chaîne de compilation du polycopié :
+\begin{itemize}
+  \item classe \texttt{book},
+  \item préambule \texttt{poly-preamble.tex},
+  \item macros communes \texttt{macros.tex},
+  \item boîtes \texttt{tcolorbox} (\texttt{defbox}, \texttt{thbox},
+        \texttt{propbox}, \texttt{exbox}, \texttt{rembox}, \texttt{warnbox}),
+  \item en-têtes \texttt{fancyhdr}.
+\end{itemize}
+
+\begin{defbox}[Optimiseur du premier ordre]
+  Un \emph{optimiseur du premier ordre} construit la suite des
+  paramètres $(\paramt)_{t \geq 0}$ uniquement à partir des évaluations
+  successives du gradient $\grad \loss(\paramt)$.
+\end{defbox}
+
+\begin{thbox}[Convergence de la descente de gradient]
+  Soit $\loss : \R^n \to \R$ convexe, différentiable, à gradient
+  $L$-lipschitzien. Pour un pas $\lr \in (0, 2/L)$, la suite définie par
+  $\paramt = \paramtm - \lr \, \grad \loss(\paramtm)$ vérifie
+  $\loss(\paramt) \to \min_{\param} \loss(\param)$.
+\end{thbox}
+
+\begin{exbox}[Quadratique 1D]
+  Soit $\loss(\theta) = \tfrac{1}{2}\theta^2$. Alors $\grad \loss(\theta)
+  = \theta$ et $\theta_{t} = (1-\lr)\theta_{t-1}$. La suite converge si
+  et seulement si $\abs{1-\lr} < 1$, soit $\lr \in (0, 2)$.
+\end{exbox}
+
+\begin{rembox}
+  Sur les fonctions non convexes (cas du Deep Learning), on perd
+  l'unicité du minimiseur ; on étudie la convergence vers un point
+  critique.
+\end{rembox}
+
+\begin{warnbox}
+  Un pas trop grand fait diverger l'algorithme ; un pas trop petit
+  ralentit fortement la convergence.
+\end{warnbox}
+
+\end{document}

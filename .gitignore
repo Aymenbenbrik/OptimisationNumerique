@@ -1,0 +1,70 @@
+# =========================
+# LaTeX auxiliaires
+# =========================
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.idx
+*.ilg
+*.ind
+*.lof
+*.log
+*.lot
+*.nav
+*.out
+*.run.xml
+*.snm
+*.synctex.gz
+*.toc
+*.vrb
+*.xdv
+*.dvi
+*.glg
+*.glo
+*.gls
+*.ist
+*.acn
+*.acr
+*.alg
+
+# =========================
+# Python / Jupyter
+# =========================
+__pycache__/
+*.py[cod]
+*$py.class
+.ipynb_checkpoints/
+.venv/
+venv/
+env/
+*.egg-info/
+
+# =========================
+# Caches divers
+# =========================
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp
+*.bak
+
+# =========================
+# Build / sortie
+# =========================
+_build_test/*.pdf
+_build_test/*.aux
+_build_test/*.log
+_build_test/*.nav
+_build_test/*.snm
+_build_test/*.toc
+_build_test/*.out
+_build_test/*.synctex.gz
+
+# =========================
+# Archives lourdes (gardées hors repo, présentes sur disque)
+# =========================
+LSTM.zip
+llm-theory-to-production-main.zip

@@ -1,0 +1,498 @@
+\documentclass[aspectratio=169]{beamer}
+
+% =========================
+% Packages
+% =========================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{amsmath, amssymb, bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, calc, shapes, fit, backgrounds}
+\usepackage{listings}
+\usepackage{xcolor}
+
+% =========================
+% Theme (simple & clean)
+% =========================
+\usetheme{Madrid}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+
+% =========================
+% Listings (Python)
+% =========================
+\definecolor{codebg}{RGB}{248,248,248}
+\definecolor{codeframe}{RGB}{220,220,220}
+\definecolor{keyword}{RGB}{0,82,155}
+\definecolor{comment}{RGB}{88,110,117}
+\definecolor{string}{RGB}{133,153,0}
+
+\lstdefinestyle{pythonstyle}{
+  language=Python,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{keyword}\bfseries,
+  commentstyle=\color{comment}\itshape,
+  stringstyle=\color{string},
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  frameround=tttt,
+  breaklines=true,
+  showstringspaces=false,
+  tabsize=2
+}
+\lstset{style=pythonstyle}
+
+% =========================
+% Macros
+% =========================
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\softmax}{\mathrm{softmax}}
+\newcommand{\Att}{\mathrm{Attention}}
+\newcommand{\MHA}{\mathrm{MultiHead}}
+
+% =========================
+% Title info
+% =========================
+\title[Attention en DL]{Mécanisme d'Attention en Deep Learning}
+\subtitle{Intuition, mathématiques, schémas pédagogiques et code}
+\author{Cours --- Deep Learning}
+\date{\today}
+
+% =========================
+% Document
+% =========================
+\begin{document}
+
+% ---------- Title ----------
+\begin{frame}
+  \titlepage
+\end{frame}
+
+% ---------- Plan ----------
+\begin{frame}{Plan}
+\begin{enumerate}
+  \item Motivation
+  \item Définitions et intuition
+  \item Formulation mathématique
+  \item Self-attention et Multi-Head
+  \item Exemples et interprétabilité
+  \item Code (Keras/TensorFlow)
+  \item Application : prédiction de série temporelle
+\end{enumerate}
+\end{frame}
+
+% =========================
+% 1) Motivation
+% =========================
+\section{Motivation}
+
+\begin{frame}{Pourquoi l'attention ?}
+\begin{itemize}
+  \item Les RNN/LSTM compressent souvent l'information dans un état caché : \textbf{goulot d'étranglement}.
+  \item Les dépendances longues sont difficiles à capturer (gradient, oubli, longueur de contexte).
+  \item Idée : \textbf{apprendre où regarder} dans l'entrée (ou dans les états).
+\end{itemize}
+
+\vspace{0.4em}
+\begin{block}{Intuition}
+Au lieu d'un résumé fixe, on construit un \textbf{contexte} comme combinaison pondérée des éléments pertinents.
+\end{block}
+\end{frame}
+
+\begin{frame}{Exemple intuitif : séries temporelles}
+\begin{itemize}
+  \item Pour prédire $x_{t+1}$, toutes les valeurs passées ne sont pas equally utiles.
+  \item Attention : poids plus forts sur les retards importants (saisonnalité, chocs, tendance).
+\end{itemize}
+
+\begin{center}
+\begin{tikzpicture}[>=Latex, node distance=0.8cm]
+\node[draw, rounded corners, minimum width=7.5cm, minimum height=0.9cm] (seq) {Fenêtre: $[x_{t-L+1},\dots,x_t]$};
+\node[draw, rounded corners, below=of seq, minimum width=7.5cm, minimum height=0.9cm] (weights) {Poids d'attention: $\alpha_1,\dots,\alpha_L$ (appris)};
+\node[draw, rounded corners, below=of weights, minimum width=7.5cm, minimum height=0.9cm] (pred) {Prédiction: $\hat{x}_{t+1} = f\!\left(\sum_{i=1}^L \alpha_i \, h_i\right)$};
+\draw[->] (seq) -- (weights);
+\draw[->] (weights) -- (pred);
+\end{tikzpicture}
+\end{center}
+\end{frame}
+
+% =========================
+% 2) Définitions
+% =========================
+\section{Définitions et intuition}
+
+\begin{frame}{Définitions : Query, Key, Value}
+On manipule trois représentations :
+\begin{itemize}
+  \item \textbf{Query} (Q) : ce qu'on cherche (besoin courant).
+  \item \textbf{Key} (K) : identifiants / indexation de l'information.
+  \item \textbf{Value} (V) : contenu à agréger.
+\end{itemize}
+
+\begin{block}{Idée}
+Comparer Q aux K pour obtenir des poids, puis combiner les V avec ces poids.
+\end{block}
+\end{frame}
+
+\begin{frame}{Schéma pédagogique : Q/K/V $\rightarrow$ Contexte}
+\begin{center}
+\begin{tikzpicture}[>=Latex, node distance=1.1cm]
+\tikzstyle{box}=[draw, rounded corners, minimum width=2.0cm, minimum height=0.9cm, align=center]
+\tikzstyle{big}=[draw, rounded corners, minimum width=3.0cm, minimum height=1.0cm, align=center]
+
+\node[box] (Q) {Query\\$Q$};
+\node[box, right=2.6cm of Q] (K) {Keys\\$K$};
+\node[box, below=1.3cm of K] (V) {Values\\$V$};
+
+\node[big, right=2.6cm of K] (score) {Scores\\$S = QK^\top$};
+\node[big, below=1.3cm of score] (alpha) {Poids\\$\alpha=\softmax(S)$};
+\node[big, below=1.3cm of alpha] (ctx) {Contexte\\$C=\alpha V$};
+
+\draw[->] (Q) -- (score);
+\draw[->] (K) -- (score);
+\draw[->] (score) -- (alpha);
+\draw[->] (alpha) -- (ctx);
+\draw[->] (V) -- (ctx);
+
+\end{tikzpicture}
+\end{center}
+\end{frame}
+
+% =========================
+% 3) Math
+% =========================
+\section{Formulation mathématique}
+
+\begin{frame}{Attention (dot-product) : formule}
+Soit $Q\in\R^{n_q\times d_k}$, $K\in\R^{n_k\times d_k}$, $V\in\R^{n_k\times d_v}$.
+
+\[
+\Att(Q,K,V) = \softmax\left(\frac{QK^\top}{\sqrt{d_k}}\right)V
+\]
+
+\begin{itemize}
+  \item $QK^\top$ : similarités (scores) entre requêtes et clés
+  \item $\frac{1}{\sqrt{d_k}}$ : stabilise les gradients (échelles)
+  \item softmax : distribution de poids sur les positions
+  \item multiplication par $V$ : agrégation du contenu
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Détail des étapes (par requête)}
+Pour une requête $q \in \R^{d_k}$ et des clés $k_i$ :
+\[
+s_i = q^\top k_i \qquad
+\alpha_i = \frac{e^{s_i}}{\sum_{j} e^{s_j}}
+\qquad
+c = \sum_i \alpha_i v_i
+\]
+
+\begin{block}{Interprétation}
+$\alpha_i$ indique \textbf{l'importance} de l'élément $i$ pour produire le contexte $c$.
+\end{block}
+\end{frame}
+
+\begin{frame}{Schéma : matrice d'attention}
+\begin{center}
+\begin{tikzpicture}[>=Latex, node distance=1.2cm]
+\tikzstyle{mat}=[draw, rounded corners, minimum width=3.2cm, minimum height=1.4cm, align=center]
+\node[mat] (QK) {$QK^\top$\\\small (scores)};
+\node[mat, right=of QK] (SM) {$\softmax(\cdot)$\\\small (poids)};
+\node[mat, right=of SM] (AV) {$A V$\\\small (contexte)};
+
+\draw[->] (QK) -- node[above]{normalisation} (SM);
+\draw[->] (SM) -- node[above]{agrégation} (AV);
+
+\node[below=0.5cm of QK, align=center] {\small $QK^\top \in \R^{n_q\times n_k}$};
+\node[below=0.5cm of SM, align=center] {\small $A\in \R^{n_q\times n_k}$};
+\node[below=0.5cm of AV, align=center] {\small $\in \R^{n_q\times d_v}$};
+\end{tikzpicture}
+\end{center}
+\end{frame}
+
+% =========================
+% 4) Self-attention + MHA
+% =========================
+\section{Self-attention et Multi-Head}
+
+\begin{frame}{Self-attention}
+Entrée $X\in \R^{n\times d}$, projections apprises :
+\[
+Q = XW^Q,\quad K = XW^K,\quad V = XW^V
+\]
+Puis :
+\[
+Z = \Att(Q,K,V)
+\]
+
+\begin{itemize}
+  \item Chaque position regarde toutes les autres (ou un masque causal).
+  \item Capture des dépendances longues + interactions globales.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Schéma : Self-attention (une séquence)}
+\begin{center}
+\begin{tikzpicture}[>=Latex, node distance=1.1cm]
+\tikzstyle{box}=[draw, rounded corners, minimum width=2.2cm, minimum height=0.85cm, align=center]
+\tikzstyle{wide}=[draw, rounded corners, minimum width=7.8cm, minimum height=0.95cm, align=center]
+
+\node[wide] (X) {Séquence $X = [x_1,\dots,x_n]$};
+\node[box, below left=0.9cm and 0.1cm of X] (WQ) {$W^Q$};
+\node[box, below=0.9cm of X] (WK) {$W^K$};
+\node[box, below right=0.9cm and 0.1cm of X] (WV) {$W^V$};
+
+\node[box, below=1.1cm of WK] (Q) {$Q$};
+\node[box, left=of Q] (K) {$K$};
+\node[box, right=of Q] (V) {$V$};
+
+\node[wide, below=1.2cm of Q] (Attn) {$Z=\Att(Q,K,V)$};
+
+\draw[->] (X) -- (WQ);
+\draw[->] (X) -- (WK);
+\draw[->] (X) -- (WV);
+
+\draw[->] (WQ) -- (Q);
+\draw[->] (WK) -- (K);
+\draw[->] (WV) -- (V);
+
+\draw[->] (Q) -- (Attn);
+\draw[->] (K) -- (Attn);
+\draw[->] (V) -- (Attn);
+\end{tikzpicture}
+\end{center}
+\end{frame}
+
+\begin{frame}{Multi-Head Attention (MHA)}
+On utilise $H$ têtes :
+\[
+\text{head}_h = \Att(QW_h^Q, KW_h^K, VW_h^V)
+\]
+Puis concaténation et projection :
+\[
+\MHA(Q,K,V) = \mathrm{Concat}(\text{head}_1,\dots,\text{head}_H)W^O
+\]
+
+\begin{itemize}
+  \item Chaque tête apprend un \textbf{type de relation} différent.
+  \item Plus expressif qu'une seule attention.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Schéma : Multi-Head (simplifié)}
+\begin{center}
+\begin{tikzpicture}[>=Latex, node distance=0.9cm]
+\tikzstyle{box}=[draw, rounded corners, minimum width=2.4cm, minimum height=0.85cm, align=center]
+\tikzstyle{small}=[draw, rounded corners, minimum width=2.4cm, minimum height=0.7cm, align=center]
+
+\node[box] (in) {$Q,K,V$};
+\node[small, below left=0.8cm and 1.1cm of in] (h1) {head 1\\$\Att(\cdot)$};
+\node[small, below=0.8cm of in] (h2) {head 2\\$\Att(\cdot)$};
+\node[small, below right=0.8cm and 1.1cm of in] (h3) {head $H$\\$\Att(\cdot)$};
+
+\node[box, below=1.2cm of h2] (cat) {Concat};
+\node[box, below=0.9cm of cat] (out) {$W^O$\\Sortie};
+
+\draw[->] (in) -- (h1);
+\draw[->] (in) -- (h2);
+\draw[->] (in) -- (h3);
+
+\draw[->] (h1) -- (cat);
+\draw[->] (h2) -- (cat);
+\draw[->] (h3) -- (cat);
+
+\draw[->] (cat) -- (out);
+\end{tikzpicture}
+\end{center}
+\end{frame}
+
+% =========================
+% 5) Exemples / interprétation
+% =========================
+\section{Exemples et interprétabilité}
+
+\begin{frame}{Interprétabilité : visualiser les poids}
+\begin{itemize}
+  \item La matrice d'attention $A=\softmax(QK^\top/\sqrt{d_k})$ peut être visualisée.
+  \item On obtient une \textbf{carte de chaleur} : quelles positions influencent quelles positions.
+  \item En séries temporelles : quels retards (lags) contribuent le plus à la prédiction.
+\end{itemize}
+
+\begin{block}{Attention $\neq$ explication parfaite}
+Les poids d'attention peuvent aider à l'interprétation, mais ne sont pas toujours une preuve causale.
+\end{block}
+\end{frame}
+
+% =========================
+% 6) Code
+% =========================
+\section{Code (Keras/TensorFlow)}
+
+\begin{frame}{Code : couche Attention (Keras)}
+\begin{lstlisting}
+import tensorflow as tf
+from tensorflow.keras.layers import Input, Attention
+from tensorflow.keras.models import Model
+
+query = Input(shape=(T, d))
+value = Input(shape=(T, d))
+
+# Attention: retourne une sequence (T, d)
+ctx = Attention()([query, value])
+
+model = Model([query, value], ctx)
+model.summary()
+\end{lstlisting}
+\end{frame}
+
+
+\begin{frame}{Code : Self-attention avec LSTM (principe)}
+\begin{lstlisting}
+import tensorflow as tf
+from tensorflow.keras.layers import Input, LSTM, Dense, Attention
+from tensorflow.keras.models import Model
+
+inputs = Input(shape=(T, p))          # T pas de temps, p features
+h = LSTM(64, return_sequences=True)(inputs)
+
+# self-attention : query=value=keys = h
+a = Attention()([h, h])               # (batch, T, 64)
+
+# on prend le contexte au dernier pas de temps
+context = a[:, -1, :]
+out = Dense(1)(context)
+
+model = Model(inputs, out)
+model.compile(optimizer="adam", loss="mse")
+model.summary()
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{Code : extraction des poids d'attention (option avancée)}
+\small
+Keras \texttt{Attention} ne renvoie pas toujours directement les poids.
+Une approche fréquente : implémenter une couche custom qui retourne $(context, \alpha)$.
+
+\begin{lstlisting}
+import tensorflow as tf
+from tensorflow.keras.layers import Layer
+
+class DotAttention(Layer):
+    def call(self, q, k, v):
+        # q: (B, Tq, d)  k,v: (B, Tk, d)
+        scores = tf.matmul(q, k, transpose_b=True)  # (B, Tq, Tk)
+        w = tf.nn.softmax(scores, axis=-1)          # (B, Tq, Tk)
+        ctx = tf.matmul(w, v)                       # (B, Tq, d)
+        return ctx, w
+\end{lstlisting}
+\end{frame}
+
+% =========================
+% 7) Time series notebook structure
+% =========================
+\section{Application : série temporelle}
+
+\begin{frame}{Pipeline : prédire une série temporelle avec Attention}
+\begin{enumerate}
+  \item Préparer la série $x_t$ et normaliser (optionnel)
+  \item Construire des fenêtres : $X_t = [x_{t-L+1},\dots,x_t]$
+  \item Modèle : encodeur (LSTM) $\rightarrow$ attention $\rightarrow$ régression
+  \item Entraîner : MSE / MAE
+  \item Évaluer et visualiser prédictions et (optionnel) poids d'attention
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Schéma : LSTM + Attention pour séries temporelles}
+\begin{center}
+\begin{tikzpicture}[>=Latex, node distance=0.95cm]
+\tikzstyle{box}=[draw, rounded corners, minimum width=3.2cm, minimum height=0.9cm, align=center]
+\tikzstyle{small}=[draw, rounded corners, minimum width=2.6cm, minimum height=0.85cm, align=center]
+
+\node[box] (win) {Fenêtre\\$X_t \in \R^{L\times 1}$};
+\node[box, right=1.4cm of win] (enc) {LSTM\\$h_1,\dots,h_L$};
+\node[box, right=1.4cm of enc] (att) {Attention\\$\alpha_1,\dots,\alpha_L$};
+\node[small, right=1.4cm of att] (reg) {Dense\\$\hat{x}_{t+1}$};
+
+\draw[->] (win) -- (enc);
+\draw[->] (enc) -- (att);
+\draw[->] (att) -- (reg);
+
+\node[below=0.5cm of att, align=center] {\small contexte $c=\sum_i \alpha_i h_i$};
+\end{tikzpicture}
+\end{center}
+\end{frame}
+
+\begin{frame}{Code : génération de fenêtres (dataset)}
+\begin{lstlisting}
+import numpy as np
+
+def make_windows(series, L=32):
+    X, y = [], []
+    for t in range(len(series) - L):
+        X.append(series[t:t+L])
+        y.append(series[t+L])
+    X = np.array(X)[..., None]  # (N, L, 1)
+    y = np.array(y)             # (N,)
+    return X, y
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{Code : modèle LSTM + Attention (série temporelle)}
+\begin{lstlisting}
+import tensorflow as tf
+from tensorflow.keras.layers import Input, LSTM, Dense, Attention
+from tensorflow.keras.models import Model
+
+L = 32
+inputs = Input(shape=(L, 1))
+h = LSTM(64, return_sequences=True)(inputs)
+
+# self-attention sur les états LSTM
+a = Attention()([h, h])        # (B, L, 64)
+context = a[:, -1, :]          # (B, 64) : dernier pas
+
+out = Dense(1)(context)
+
+model = Model(inputs, out)
+model.compile(optimizer="adam", loss="mse")
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{Code : entraînement et prédiction}
+\begin{lstlisting}
+history = model.fit(
+    X_train, y_train,
+    validation_data=(X_val, y_val),
+    epochs=20,
+    batch_size=32
+)
+
+y_pred = model.predict(X_test).squeeze()
+\end{lstlisting}
+\end{frame}
+
+% =========================
+% Conclusion
+% =========================
+\section{Conclusion}
+
+\begin{frame}{Conclusion}
+\begin{itemize}
+  \item L'attention apprend \textbf{où regarder} pour construire un contexte.
+  \item Formule clé : $\Att(Q,K,V)=\softmax(QK^\top/\sqrt{d_k})V$.
+  \item Self-attention et Multi-Head : base des Transformers.
+  \item Très utile pour séquences longues (NLP, vision, séries temporelles).
+\end{itemize}
+
+\vspace{0.5em}
+\begin{block}{À faire en TP}
+Visualiser les poids d'attention sur une série temporelle et interpréter les lags importants.
+\end{block}
+\end{frame}
+
+\end{document}
