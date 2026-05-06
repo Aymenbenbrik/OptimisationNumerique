@@ -83,9 +83,13 @@
 \definecolor{boxEx}{RGB}{180, 120, 0}
 
 \newtcolorbox{infobox}[1][]{enhanced, colback=espritBlue!5, colframe=espritBlue,
-  boxrule=0.4pt, arc=2pt, left=4pt, right=4pt, top=2pt, bottom=2pt, #1}
+  fonttitle=\bfseries\small,
+  title={\ifstrempty{#1}{}{#1}},
+  boxrule=0.4pt, arc=2pt, left=4pt, right=4pt, top=2pt, bottom=2pt}
 \newtcolorbox{warnbox}[1][]{enhanced, colback=espritAccent!5, colframe=espritAccent,
-  boxrule=0.4pt, arc=2pt, left=4pt, right=4pt, top=2pt, bottom=2pt, #1}
+  fonttitle=\bfseries\small,
+  title={\ifstrempty{#1}{}{#1}},
+  boxrule=0.4pt, arc=2pt, left=4pt, right=4pt, top=2pt, bottom=2pt}
 \newtcolorbox{thbox}[1][]{enhanced, colback=boxTh!5, colframe=boxTh,
   fonttitle=\bfseries\small,
   title={Théorème\ifstrempty{#1}{}{ -- #1}},

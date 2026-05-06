@@ -1,0 +1,534 @@
+% =========================================================
+% Chapitre 3 — Attention et Transformers
+% Module : Optimisation numérique
+% Auteur : Aymen Ben Brik (aymen.benbrik@esprit.tn)
+% Esprit School of Business
+%
+% Adaptation polycopié à partir des slides existantes
+% (_archives/source-attention/cours Attention Advanced.tex),
+% enrichi de démonstrations et d'un exemple chiffré 3x3.
+%
+% Ce fichier contient le CONTENU du chapitre, sans préambule.
+% =========================================================
+
+\chapter{Mécanisme d'attention et Transformers}
+\label{ch:attention}
+
+\section*{Introduction}
+\addcontentsline{toc}{section}{Introduction}
+
+Le mécanisme d'\emph{attention} (Bahdanau \emph{et al.}, 2015 ; Vaswani
+\emph{et al.}, 2017) lève la limitation principale des RNN/LSTM/GRU :
+au lieu de comprimer toute une séquence dans un état caché unique
+$\vh_T$, on construit dynamiquement un contexte $\vc_t$ qui pondère
+\emph{adaptativement} les positions pertinentes pour la requête
+courante. Cette idée, simple mais radicale, donne naissance aux
+architectures \textbf{Transformers} qui dominent aujourd'hui le NLP, la
+vision (ViT) et de nombreux autres domaines.
+
+\medskip
+Ce chapitre couvre :
+\begin{enumerate}
+  \item la motivation et le \og{}goulot d'étranglement\fg{} des RNN ;
+  \item la triade $\vQ$, $\vK$, $\vV$ et la vue générale ;
+  \item l'attention additive (Bahdanau) vs.\ \emph{scaled dot-product}
+        (Vaswani) et la justification mathématique du facteur $1/\sqrt{d_k}$ ;
+  \item la self-attention, les masques causaux ;
+  \item la \emph{Multi-Head Attention} (MHA) ;
+  \item le bloc Transformer (résidus, LayerNorm, FFN) et l'encodage
+        positionnel ;
+  \item la complexité et les bonnes pratiques.
+\end{enumerate}
+
+% =========================================================
+\section{Motivation : limites des RNN/LSTM}
+\label{sec:att-motiv}
+
+Considérons un encodeur RNN qui lit une séquence
+$\vx_1, \dots, \vx_T$ et produit des états cachés $\vh_1, \dots, \vh_T$.
+Le \og{}contexte\fg{} pour générer la sortie est typiquement
+$\vc \approx \vh_T$ : toute l'information de la séquence est compressée
+dans un \emph{vecteur unique}.
+
+\begin{warnbox}[{Goulot d'étranglement (Bahdanau, 2015)}]
+Sur des phrases longues ($T \geq 30$), $\vh_T$ ne peut pas conserver
+l'intégralité du contexte source : la qualité de la traduction se
+dégrade brutalement avec la longueur.
+\end{warnbox}
+
+\paragraph{Idée de l'attention.}
+Au lieu d'un contexte unique, construire pour chaque position de sortie
+$t$ un \emph{contexte adaptatif}
+\[
+  \vc_t = \sum_{i=1}^{T} \alpha_{t,i}\, \vh_i,
+  \qquad \alpha_{t,i} \geq 0,
+  \quad \sum_i \alpha_{t,i} = 1,
+\]
+où les poids $\alpha_{t,i}$ sont \emph{appris} et reflètent la
+pertinence de la position $i$ pour produire la sortie $t$.
+
+\begin{rembox}[{Application aux séries temporelles}]
+Pour prédire $x_{t+1}$ à partir de $[x_{t-L+1}, \dots, x_t]$, l'attention
+apprend à se concentrer sur les retards (\emph{lags}) les plus
+informatifs : derniers points pour la tendance, $t-24$ pour la
+saisonnalité journalière, $t-168$ pour la saisonnalité hebdomadaire,
+etc. Visualiser $\alpha$ donne une lecture interprétable du modèle.
+\end{rembox}
+
+% =========================================================
+\section{Query, Key, Value}
+\label{sec:qkv}
+
+\begin{defbox}[{Triade $\vQ, \vK, \vV$}]
+Soient $n_q$, $n_k$ deux entiers et $d_k, d_v \geq 1$. Une opération
+d'attention prend en entrée :
+\begin{itemize}
+  \item $\vQ \in \R^{n_q \times d_k}$ : matrice des \emph{requêtes}
+        (\og{}qu'est-ce que je cherche ?\fg{}).
+  \item $\vK \in \R^{n_k \times d_k}$ : matrice des \emph{clés}
+        (\og{}avec quoi vais-je comparer ?\fg{}).
+  \item $\vV \in \R^{n_k \times d_v}$ : matrice des \emph{valeurs}
+        (\og{}qu'est-ce que je récupère ?\fg{}).
+\end{itemize}
+Elle produit une sortie $Z \in \R^{n_q \times d_v}$, agrégation pondérée
+des lignes de $\vV$.
+\end{defbox}
+
+\paragraph{Schéma général.}
+\[
+  \underbrace{\vQ, \vK}_{\text{comparaison}}
+  \;\longrightarrow\;
+  \underbrace{S = \mathrm{score}(\vQ, \vK)}_{\R^{n_q \times n_k}}
+  \;\longrightarrow\;
+  \underbrace{A = \softmax(S)}_{\text{normalisation par ligne}}
+  \;\longrightarrow\;
+  \underbrace{Z = A \vV}_{\text{agrégation}}.
+\]
+
+% =========================================================
+\section{Attention additive vs.\ scaled dot-product}
+\label{sec:att-types}
+
+\subsection{Attention additive (Bahdanau, 2015)}
+
+\begin{defbox}[{Attention additive}]
+Le score est calculé par un \emph{petit MLP} :
+\[
+  e_{t,i} = \bm{v}^{\!\top}\, \tnh(\vW_s\, \vs_t + \vW_h\, \vh_i),
+\]
+puis
+\[
+  \alpha_{t,i} = \frac{\exp(e_{t,i})}{\sum_j \exp(e_{t,j})},
+  \qquad
+  \vc_t = \sum_i \alpha_{t,i}\, \vh_i.
+\]
+\end{defbox}
+
+\begin{rembox}
+L'attention additive est \emph{plus expressive} en petite dimension mais
+beaucoup plus coûteuse à calculer (un MLP par paire $(t, i)$). Elle a
+été supplantée en pratique par le produit scalaire à grande dimension.
+\end{rembox}
+
+\subsection{Scaled dot-product attention (Vaswani et al., 2017)}
+
+\begin{thbox}[{Attention de Vaswani et al.\ (2017)}]
+\label{th:scaled-dotproduct}
+\[
+  \boxed{\;
+    \Att(\vQ, \vK, \vV)
+    = \softmax\!\Bigl(\frac{\vQ \vK^{\!\top}}{\sqrt{d_k}}\Bigr)\,\vV.
+  \;}
+\]
+La fonction $\softmax$ est appliquée \emph{ligne par ligne} à la matrice
+des scores $S = \vQ \vK^{\!\top} / \sqrt{d_k} \in \R^{n_q \times n_k}$.
+\end{thbox}
+
+\begin{rembox}[{Origine}]
+Vaswani \emph{et al.}, \emph{Attention Is All You Need}, NeurIPS 2017.
+Cet article fonde le \emph{Transformer}, qui élimine complètement la
+récurrence au profit de l'attention.
+\end{rembox}
+
+\subsection{Justification du facteur $1/\sqrt{d_k}$}
+
+\begin{propbox}[{Variance du produit scalaire}]
+\label{prop:variance-dotproduct}
+Soient $\vq, \vk \in \R^{d_k}$ deux vecteurs aléatoires \emph{indépendants},
+de composantes \emph{iid} centrées de variance unitaire. Alors
+\[
+  \E[\vq^{\!\top}\vk] = 0,
+  \qquad
+  \mathrm{Var}[\vq^{\!\top}\vk] = d_k.
+\]
+\end{propbox}
+
+\begin{proof}
+$\vq^{\!\top}\vk = \sum_{\ell=1}^{d_k} q_\ell\, k_\ell$. Par
+indépendance et centrage, $\E[q_\ell k_\ell] = \E[q_\ell]\E[k_\ell] = 0$.
+La variance d'une somme de variables centrées indépendantes est la
+somme des variances : $\mathrm{Var}[q_\ell k_\ell]
+= \E[q_\ell^2]\E[k_\ell^2] = 1 \cdot 1 = 1$, et donc
+$\mathrm{Var}[\vq^{\!\top}\vk] = d_k$.
+\end{proof}
+
+\begin{rembox}
+Pour $d_k$ grand, les scores $\vq^{\!\top}\vk$ sont \emph{en magnitude
+de l'ordre de $\sqrt{d_k}$}. Une fois passés dans la $\softmax$, ils
+saturent (un score domine, les autres reçoivent un poids quasi nul) et
+le gradient de la $\softmax$ devient quasiment zéro : c'est la
+\emph{vanishing gradient} du softmax saturé.
+\end{rembox}
+
+\begin{propbox}[{Conséquence : la mise à l'échelle}]
+\label{prop:scaling}
+Sous les mêmes hypothèses, $\mathrm{Var}\bigl[\vq^{\!\top}\vk / \sqrt{d_k}\bigr] = 1$.
+La mise à l'échelle $1/\sqrt{d_k}$ \emph{ramène les scores à variance
+unitaire}, indépendamment de $d_k$.
+\end{propbox}
+
+\subsection{Exemple chiffré $3 \times 3$}
+
+\begin{exbox}[{Calcul d'une matrice d'attention}]
+\label{ex:attention-3x3}
+On prend $n_q = n_k = 3$ et $d_k = d_v = 2$.
+\[
+  \vQ = \begin{pmatrix} 1 & 0 \\ 0 & 1 \\ 1 & 1 \end{pmatrix},
+  \qquad
+  \vK = \begin{pmatrix} 1 & 0 \\ 0 & 1 \\ 1 & 1 \end{pmatrix},
+  \qquad
+  \vV = \begin{pmatrix} 10 & 0 \\ 0 & 10 \\ 5 & 5 \end{pmatrix}.
+\]
+
+\textbf{Étape 1 : scores non normalisés.}
+\[
+  \vQ \vK^{\!\top} =
+  \begin{pmatrix} 1 & 0 & 1 \\ 0 & 1 & 1 \\ 1 & 1 & 2 \end{pmatrix}.
+\]
+Avec $d_k = 2$, on divise par $\sqrt{2} \approx 1{.}4142$ :
+\[
+  S = \frac{\vQ \vK^{\!\top}}{\sqrt{2}}
+    \approx
+  \begin{pmatrix}
+    0{.}707 & 0     & 0{.}707 \\
+    0     & 0{.}707 & 0{.}707 \\
+    0{.}707 & 0{.}707 & 1{.}414
+  \end{pmatrix}.
+\]
+
+\textbf{Étape 2 : softmax ligne par ligne.}
+Pour la première ligne $(0{.}707,\, 0,\, 0{.}707)$ :
+\[
+  \exp \approx (2{.}028,\, 1{.}000,\, 2{.}028),
+  \quad \text{somme} \approx 5{.}056,
+  \quad \alpha_1 \approx (0{.}401,\, 0{.}198,\, 0{.}401).
+\]
+On obtient (en arrondissant) :
+\[
+  A = \softmax(S) \approx
+  \begin{pmatrix}
+    0{.}401 & 0{.}198 & 0{.}401 \\
+    0{.}198 & 0{.}401 & 0{.}401 \\
+    0{.}248 & 0{.}248 & 0{.}504
+  \end{pmatrix}.
+\]
+On vérifie que chaque ligne somme bien à $1$.
+
+\textbf{Étape 3 : agrégation des valeurs.}
+\[
+  Z = A \vV \approx
+  \begin{pmatrix}
+    0{.}401 \cdot (10,0) + 0{.}198 \cdot (0,10) + 0{.}401 \cdot (5,5) \\
+    \vdots \\
+    \vdots
+  \end{pmatrix}
+  =
+  \begin{pmatrix}
+    6{.}015 & 4{.}005 \\
+    4{.}005 & 6{.}015 \\
+    5{.}000 & 5{.}000
+  \end{pmatrix}.
+\]
+La troisième requête (qui interroge symétriquement les deux dimensions)
+récupère la \emph{moyenne pondérée} des trois valeurs, dominée par la
+valeur \og{}symétrique\fg{} $\vV_3 = (5, 5)$.
+\end{exbox}
+
+% =========================================================
+\section{Self-attention, masques et causalité}
+\label{sec:self-att}
+
+\subsection{Self-attention}
+
+\begin{defbox}[{Self-attention}]
+Soit une séquence $\vx \in \R^{n \times d}$. On apprend trois projections
+linéaires :
+\[
+  \vQ = \vx \vW^{\!Q},
+  \quad \vK = \vx \vW^{\!K},
+  \quad \vV = \vx \vW^{\!V},
+\]
+avec $\vW^{\!Q}, \vW^{\!K} \in \R^{d \times d_k}$ et
+$\vW^{\!V} \in \R^{d \times d_v}$. La sortie est
+$Z = \Att(\vQ, \vK, \vV) \in \R^{n \times d_v}$.
+\end{defbox}
+
+\begin{rembox}
+Chaque position $i$ \emph{compare sa requête $\vQ_i$ aux clés de toutes
+les positions} de la séquence et agrège les valeurs en conséquence. Les
+dépendances longue distance sont ainsi atteintes en \emph{une seule
+opération matricielle}, à l'opposé du RNN qui doit \og{}propager\fg{}
+l'information pas à pas.
+\end{rembox}
+
+\subsection{Permutation-invariance et masques}
+
+\begin{propbox}[{Permutation-invariance}]
+\label{prop:perm-invariance}
+Soit $P \in \{0,1\}^{n \times n}$ une matrice de permutation. Alors
+\[
+  \Att(P\vQ, P\vK, P\vV) = P\,\Att(\vQ, \vK, \vV).
+\]
+Autrement dit, permuter les lignes de $(\vQ, \vK, \vV)$ permute la sortie
+de la même façon : l'attention est \emph{équivariante par permutation}.
+\end{propbox}
+
+\begin{proof}
+$P\vQ\,(P\vK)^{\!\top} = P\vQ\vK^{\!\top}P^{\!\top}$. La $\softmax$
+ligne-par-ligne commute avec une permutation des lignes \emph{et} des
+colonnes : $\softmax(PSP^{\!\top}) = P\softmax(S)P^{\!\top}$. Enfin
+$P\softmax(S)P^{\!\top}\,P\vV = P\softmax(S)\vV$ puisque $P^{\!\top}P = I$.
+\end{proof}
+
+\begin{warnbox}
+Conséquence : sans information de position, l'attention ne distingue
+pas les ordres \og chien mord homme\fg{} et \og homme mord chien\fg{}.
+On y remédiera par l'\emph{encodage positionnel}
+(section~\ref{sec:positional}).
+\end{warnbox}
+
+\subsection{Masquage causal}
+
+\begin{defbox}[{Masque causal}]
+Pour la génération auto-régressive (token $t$ ne doit pas regarder le
+futur), on ajoute un masque $M$ aux scores :
+\[
+  \Att(\vQ, \vK, \vV)
+  = \softmax\!\Bigl(\frac{\vQ \vK^{\!\top} + M}{\sqrt{d_k}}\Bigr)\, \vV,
+  \qquad
+  M_{ij} = \begin{cases} 0 & \text{si } j \leq i,\\
+                         -\infty & \text{si } j > i. \end{cases}
+\]
+La $\softmax$ envoie alors $\exp(-\infty) = 0$ sur les positions
+futures.
+\end{defbox}
+
+\begin{exbox}[{Masque causal pour $n = 4$}]
+\[
+  M =
+  \begin{pmatrix}
+    0      & -\infty & -\infty & -\infty \\
+    0      & 0       & -\infty & -\infty \\
+    0      & 0       & 0       & -\infty \\
+    0      & 0       & 0       & 0
+  \end{pmatrix}.
+\]
+La position $1$ ne voit qu'elle-même ; la position $4$ voit toute la
+séquence.
+\end{exbox}
+
+% =========================================================
+\section{Multi-Head Attention}
+\label{sec:mha}
+
+\begin{thbox}[{Multi-Head Attention (MHA)}]
+\label{th:mha}
+On choisit $H$ \emph{têtes}, et pour chaque tête $h \in \{1, \dots, H\}$
+des matrices apprises
+$\vW_h^{\!Q}, \vW_h^{\!K} \in \R^{d \times d_k}$,
+$\vW_h^{\!V} \in \R^{d \times d_v}$. Alors
+\[
+  \mathrm{head}_h = \Att(\vQ \vW_h^{\!Q}, \vK \vW_h^{\!K}, \vV \vW_h^{\!V}),
+\]
+\[
+  \MHA(\vQ, \vK, \vV) = \mathrm{Concat}(\mathrm{head}_1, \dots, \mathrm{head}_H)\, \vW^{\!O},
+\]
+avec $\vW^{\!O} \in \R^{H d_v \times d}$.
+\end{thbox}
+
+\paragraph{Choix typique.} $H = 8$, $d_k = d_v = d / H$ (donc le coût
+total reste $\mathcal{O}(n^2 d)$, comparable à une seule attention).
+
+\begin{rembox}
+Chaque tête apprend un \emph{sous-espace différent} : l'une peut se
+spécialiser dans les relations syntaxiques, une autre dans les relations
+sémantiques de longue distance, une autre dans la position relative,
+etc. C'est cette diversité qui rend MHA si puissant.
+\end{rembox}
+
+% =========================================================
+\section{Bloc Transformer}
+\label{sec:transformer-block}
+
+Un bloc d'encodeur Transformer enchaîne MHA et FFN, avec résidus et
+normalisations :
+\[
+  \vx \;\longrightarrow\; \MHA \;\longrightarrow\; \text{Add\&Norm}
+  \;\longrightarrow\; \FFN \;\longrightarrow\; \text{Add\&Norm}.
+\]
+
+\subsection{Connexions résiduelles et LayerNorm}
+
+\begin{defbox}[{Add \& Norm}]
+Pour un sous-bloc $\mathrm{Sublayer}$, on calcule
+\[
+  Y = \LN\bigl(\vx + \mathrm{Sublayer}(\vx)\bigr),
+\]
+où $\LN$ désigne la \emph{Layer Normalization} :
+\[
+  \LN(\vx) = \frac{\vx - \mu_{\vx}}{\sqrt{\sigma_{\vx}^2 + \varepsilon}} \odot \gamma + \beta,
+\]
+avec $\mu_{\vx}, \sigma_{\vx}^2$ la moyenne et la variance le long du
+\emph{dernier axe} (l'axe des features), et $\gamma, \beta$ des
+paramètres appris.
+\end{defbox}
+
+\begin{rembox}[{Pre-norm vs.\ post-norm}]
+La formulation originale (Vaswani 2017) est \emph{post-norm} :
+$Y = \LN(\vx + \mathrm{Sublayer}(\vx))$. Les implémentations modernes
+(GPT, ViT) utilisent souvent \emph{pre-norm} :
+$Y = \vx + \mathrm{Sublayer}(\LN(\vx))$, plus stable à la profondeur.
+\end{rembox}
+
+\subsection{Feed-Forward Network (FFN)}
+
+\begin{defbox}[{FFN par position}]
+Appliqué \emph{indépendamment} à chaque position :
+\[
+  \FFN(\vx) = \sigma(\vx \vW_1 + \vb_1)\, \vW_2 + \vb_2,
+\]
+avec $\vW_1 \in \R^{d \times d_{ff}}$, $\vW_2 \in \R^{d_{ff} \times d}$,
+et $\sigma$ une non-linéarité (ReLU ou GELU).
+\end{defbox}
+
+\paragraph{Dimension interne.} Typiquement $d_{ff} = 4\,d$. Ce
+\og{}sandwich\fg{} non-linéaire augmente la capacité à représenter
+des fonctions complexes \emph{position par position}.
+
+% =========================================================
+\section{Encodage positionnel}
+\label{sec:positional}
+
+L'attention est permutation-équivariante (proposition~\ref{prop:perm-invariance}) :
+elle ignore l'ordre des tokens. Pour réintroduire la position, on ajoute
+un \emph{encodage positionnel} $P \in \R^{n \times d}$ :
+\[
+  \vx' = \vx + P.
+\]
+
+\begin{defbox}[{Encodage sinusoïdal (Vaswani et al., 2017)}]
+\label{def:positional}
+Pour position $\mathrm{pos} \in \{0, 1, \dots, n-1\}$ et dimension
+$i \in \{0, \dots, d/2 - 1\}$ :
+\[
+  P(\mathrm{pos}, 2i)   = \sin\!\Bigl(\frac{\mathrm{pos}}{10000^{2i/d}}\Bigr),
+  \qquad
+  P(\mathrm{pos}, 2i+1) = \cos\!\Bigl(\frac{\mathrm{pos}}{10000^{2i/d}}\Bigr).
+\]
+\end{defbox}
+
+\begin{propbox}[{Représentabilité linéaire des décalages}]
+\label{prop:positional-linear}
+Pour tout décalage fixe $k \in \Z$, il existe une matrice $\bm{R}_k \in \R^{d \times d}$
+telle que $P(\mathrm{pos} + k) = \bm{R}_k\, P(\mathrm{pos})$ pour tout
+$\mathrm{pos}$. Autrement dit, le décalage de $k$ positions est une
+\emph{transformation linéaire} dans l'espace des encodages.
+\end{propbox}
+
+\begin{proof}[Idée]
+Pour chaque paire de coordonnées $(2i, 2i+1)$, on a un sinus et un
+cosinus de fréquence $\omega_i = 10000^{-2i/d}$. La rotation
+$\bigl(\sin(\omega_i\,\mathrm{pos}), \cos(\omega_i\,\mathrm{pos})\bigr)
+\mapsto \bigl(\sin(\omega_i (\mathrm{pos}{+}k)), \cos(\omega_i (\mathrm{pos}{+}k))\bigr)$
+est exactement une rotation d'angle $\omega_i k$. La matrice $\bm{R}_k$
+est diagonale par blocs $2 \times 2$ avec ces rotations.
+\end{proof}
+
+\begin{rembox}
+Cette structure permet au modèle d'apprendre des relations \emph{positionnelles
+relatives} (\og l'élément 3 pas à droite\fg{}) à partir de l'encodage
+absolu.
+\end{rembox}
+
+\paragraph{Encodage appris.} Une alternative est d'apprendre directement
+$P$ comme une matrice de paramètres. Plus flexible, mais ne s'extrapole
+pas à des longueurs de séquence non vues à l'entraînement.
+
+% =========================================================
+\section{Complexité et bonnes pratiques}
+\label{sec:complexity}
+
+\begin{propbox}[{Complexité de la self-attention}]
+Pour une séquence de longueur $n$ et dimension $d$ :
+\begin{itemize}
+  \item Calcul de $\vQ \vK^{\!\top}$ : $\mathcal{O}(n^2 d)$ opérations.
+  \item Stockage de la matrice d'attention $A$ : $\mathcal{O}(n^2)$.
+  \item FFN par position : $\mathcal{O}(n d^2)$ (terme dominant pour $n \ll d$).
+\end{itemize}
+\end{propbox}
+
+\begin{warnbox}
+Pour $n \gg 10^4$, le coût $n^2$ devient prohibitif. Variantes
+algorithmiques pour traiter des séquences très longues :
+\emph{sparse attention} (Longformer), attention \emph{linéaire}
+(Linformer, Performer), \emph{chunking} (Reformer), ou implémentation
+optimisée mémoire (\emph{FlashAttention}, Dao et al.\ 2022).
+\end{warnbox}
+
+\paragraph{Bonnes pratiques d'entraînement.}
+\begin{itemize}
+  \item Toujours diviser par $\sqrt{d_k}$ (proposition~\ref{prop:scaling}).
+  \item Masques pour padding (longueurs variables) et causalité
+        (auto-régression).
+  \item Dropout sur la matrice d'attention $A$ (régularisation).
+  \item Initialisation soignée des $\vW^{\!Q}, \vW^{\!K}, \vW^{\!V}$
+        (Xavier ou \emph{scaled init}).
+  \item \emph{Pre-norm} (LN avant le sous-bloc) plutôt que
+        \emph{post-norm} pour les modèles très profonds.
+  \item \emph{Warmup} de pas suivi d'une décroissance cosinus
+        (cf.\ chapitre \ref{ch:optimizers}, section~\ref{sec:adam}).
+\end{itemize}
+
+% =========================================================
+\section*{Synthèse}
+\addcontentsline{toc}{section}{Synthèse}
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+\textbf{Étape historique} & \textbf{Architecture}      & \textbf{Référence} \\
+\midrule
+2014                      & seq2seq RNN encodeur--décodeur & Sutskever \\
+2015                      & + attention additive       & Bahdanau \\
+2015                      & + attention dot-product    & Luong \\
+2017                      & Transformer (MHA pure)     & Vaswani \\
+2018                      & BERT (encodeur Transformer)& Devlin \\
+2018--2020                & GPT-1/2/3 (décodeur Transformer) & Radford / Brown \\
+2020                      & ViT (vision)               & Dosovitskiy \\
+2022                      & FlashAttention             & Dao \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\medskip
+\noindent\textbf{Recommandations pratiques.}
+\begin{itemize}
+  \item Pour des séquences \emph{courtes} ($n \leq 1000$) sur GPU
+        moderne, l'attention pleine est efficace.
+  \item Choix par défaut d'un \og{}bon\fg{} encodeur Transformer :
+        $d = 256$, $H = 8$, $d_{ff} = 1024$, $L = 6$ blocs, dropout
+        $0{.}1$, optimiseur \emph{AdamW} avec warmup et cosine schedule.
+  \item Visualiser la matrice d'attention $A$ donne une lecture
+        \emph{interprétable} du modèle : sur quelles positions le
+        modèle se concentre pour chaque sortie.
+\end{itemize}

@@ -1,0 +1,565 @@
+% =========================================================
+% Slides Beamer Metropolis 16:9 — Chapitre 3 (Attention & Transformers)
+% Module : Optimisation numérique
+% Auteur : Aymen Ben Brik (aymen.benbrik@esprit.tn)
+% Esprit School of Business
+%
+% Version migrée depuis _archives/source-attention/cours Attention Advanced.tex
+% (thème Madrid -> Metropolis 16:9, authorship Aymen Ben Brik).
+%
+% Compilation : pdflatex slides.tex (deux fois)
+% =========================================================
+\documentclass[aspectratio=169]{beamer}
+
+\input{../preamble/slides-preamble.tex}
+
+\title[\moduleNom\ -- Ch.3]{Mécanisme d'Attention et Transformers}
+\subtitle{Q, K, V $\cdot$ scaled dot-product $\cdot$ self-attention $\cdot$ MHA $\cdot$ Transformer}
+\author{\auteurNom \\ \footnotesize\auteurEmail}
+\institute{\auteurInstitution}
+\date{\anneeUniversitaire}
+
+\graphicspath{{figures/}}
+
+\begin{document}
+
+% ============== Titre & plan ==============
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Plan du chapitre}
+  \begin{enumerate}
+    \item Motivation : limites des RNN/LSTM
+    \item Définitions : Q, K, V
+    \item Attention additive vs.\ dot-product
+    \item Scaled dot-product attention
+    \item Self-attention, masques, causalité
+    \item Multi-Head Attention (MHA)
+    \item Bloc Transformer : résidus, normalisation, FFN
+    \item Encodage positionnel
+    \item Complexité et bonnes pratiques
+    \item Code Keras / TensorFlow
+    \item Mini-projet : attention sur série temporelle
+  \end{enumerate}
+\end{frame}
+
+% =====================================================================
+\section{Motivation}
+
+\begin{frame}{1.~Pourquoi l'attention ?}
+  \begin{itemize}
+    \item Séquences longues : traduction, résumé, audio, séries temporelles.
+    \item RNN/LSTM : propagation \emph{séquentielle} $\Rightarrow$ dépendances longues mal capturées.
+    \item L'encodeur RNN classique compresse toute la séquence dans $\vh_T$ :
+      \[ \vc \approx \vh_T. \]
+    \item \textbf{Goulot d'étranglement} : information écrasée dans un vecteur fixe.
+  \end{itemize}
+  \medskip
+  \begin{infobox}
+    \textbf{Idée centrale.} Construire un contexte \emph{adaptatif} :
+    une combinaison pondérée des états \emph{les plus pertinents} pour
+    la requête courante.
+  \end{infobox}
+\end{frame}
+
+\begin{frame}{1.~Attention dans encodeur--décodeur}
+  Le décodeur choisit \emph{quelles parties} de l'encodeur regarder.
+  \begin{center}
+  \includegraphics[width=0.78\textwidth]{frame4.png}
+  \end{center}
+\end{frame}
+
+\begin{frame}{1.~Exemple : séries temporelles}
+  Pour prédire $x_{t+1}$ à partir de $[x_{t-L+1}, \dots, x_t]$ :
+  \begin{itemize}
+    \item Tous les retards (\emph{lags}) n'ont pas la même importance.
+    \item L'attention apprend des poids $\alpha_i$ sur les états cachés $\vh_i$ :
+  \end{itemize}
+  \[
+    \vc = \sum_{i=1}^{L} \alpha_i\, \vh_i,
+    \qquad \widehat{x}_{t+1} = g(\vc).
+  \]
+\end{frame}
+
+% =====================================================================
+\section{Q, K, V — vue générale}
+
+\begin{frame}{2.~Query, Key, Value}
+  \begin{defbox}[{Trois rôles}]
+    \begin{itemize}
+      \item \textbf{Query} $\vQ$ : représentation de la requête (besoin courant).
+      \item \textbf{Key} $\vK$ : clés à comparer / indexer.
+      \item \textbf{Value} $\vV$ : contenu à agréger.
+    \end{itemize}
+  \end{defbox}
+  \medskip
+  \begin{infobox}
+    Comparer $\vQ$ à $\vK$ $\rightarrow$ poids $\alpha$
+    $\rightarrow$ sommer les $\vV$ pondérés.
+  \end{infobox}
+\end{frame}
+
+\begin{frame}{2.~Schéma pédagogique}
+  \begin{center}
+  \begin{tikzpicture}[>=Latex, node distance=1.0cm,
+    box/.style={draw, rounded corners, minimum width=1.8cm, minimum height=0.8cm, align=center, fill=espritBlue!10},
+    big/.style={draw, rounded corners, minimum width=2.6cm, minimum height=0.9cm, align=center, fill=espritAccent!10}]
+    \node[box] (Q) {Query\\$\vQ$};
+    \node[box, right=2.3cm of Q] (K) {Keys\\$\vK$};
+    \node[box, below=1.0cm of K] (V) {Values\\$\vV$};
+    \node[big, right=2.3cm of K] (score) {Scores $S$};
+    \node[big, below=1.0cm of score] (alpha) {Poids $\alpha$};
+    \node[big, below=1.0cm of alpha] (ctx) {Contexte $\vc$};
+    \draw[->] (Q) -- (score);
+    \draw[->] (K) -- (score);
+    \draw[->] (score) -- node[right]{\scriptsize softmax} (alpha);
+    \draw[->] (alpha) -- (ctx);
+    \draw[->] (V) -- (ctx);
+  \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+% =====================================================================
+\section{Attention additive vs. dot-product}
+
+\begin{frame}{3.~Attention additive (Bahdanau, 2015)}
+  Score non-linéaire :
+  \[
+    e_{t,i} = \bm{v}^{\!\top} \tnh(\vW_s \vs_t + \vW_h \vh_i).
+  \]
+  Puis :
+  \[
+    \alpha_{t,i} = \frac{\exp(e_{t,i})}{\sum_j \exp(e_{t,j})},
+    \qquad
+    \vc_t = \sum_i \alpha_{t,i}\, \vh_i.
+  \]
+  \medskip
+  \begin{itemize}
+    \item Score \emph{plus expressif} (un MLP).
+    \item Coût plus élevé que le produit scalaire.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{3.~Dot-product attention (Luong, 2015)}
+  Score par produit scalaire :
+  \[
+    e_{t,i} = \vs_t^{\!\top} \vh_i,
+    \qquad \text{ou bilinéaire :} \qquad
+    e_{t,i} = \vs_t^{\!\top} \vW \vh_i.
+  \]
+  \medskip
+  \begin{infobox}[Comparaison]
+    \begin{itemize}
+      \item Additive : plus expressive, utile en petite dimension.
+      \item Dot-product : très rapide, bien adaptée aux GPU.
+    \end{itemize}
+  \end{infobox}
+\end{frame}
+
+% =====================================================================
+\section{Scaled dot-product attention}
+
+\begin{frame}{4.~Formulation (Vaswani et al., 2017)}
+  Soient $\vQ \in \R^{n_q \times d_k}$, $\vK \in \R^{n_k \times d_k}$,
+  $\vV \in \R^{n_k \times d_v}$ :
+  \begin{thbox}[{Scaled Dot-Product Attention}]
+    \[
+      \Att(\vQ, \vK, \vV) = \softmax\!\Bigl(\frac{\vQ \vK^{\!\top}}{\sqrt{d_k}}\Bigr)\, \vV.
+    \]
+  \end{thbox}
+  \medskip
+  \begin{itemize}
+    \item $\vQ \vK^{\!\top}$ : matrice des scores (similarités).
+    \item $1/\sqrt{d_k}$ : stabilisation des valeurs (évite saturation softmax).
+    \item Une seule \og passe \fg{} matricielle : très efficace.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{4.~Pourquoi le facteur $1/\sqrt{d_k}$ ?}
+  Si $\vq, \vk$ ont des composantes \emph{i.i.d.\ centrées de variance 1} :
+  \[
+    \vq^{\!\top} \vk = \sum_{\ell=1}^{d_k} q_\ell\, k_\ell,
+    \qquad \E[\vq^{\!\top}\vk] = 0,
+    \qquad \mathrm{Var}[\vq^{\!\top}\vk] = d_k.
+  \]
+  \medskip
+  Plus $d_k$ croît, plus $\vq^{\!\top}\vk$ est \emph{grand en module}
+  $\Rightarrow$ softmax saturée $\Rightarrow$ gradients qui s'écrasent.
+  \medskip
+  \begin{infobox}
+    Diviser par $\sqrt{d_k}$ ramène la variance à $1$. La distribution
+    des scores reste \og raisonnable \fg{}, le gradient circule.
+  \end{infobox}
+\end{frame}
+
+\begin{frame}{4.~Schéma : la matrice d'attention}
+  \begin{center}
+  \begin{tikzpicture}[>=Latex, node distance=0.8cm,
+    mat/.style={draw, rounded corners, minimum width=3.2cm, minimum height=1.3cm,
+                align=center, fill=espritBlue!10}]
+    \node[mat] (S) {$S = \tfrac{\vQ \vK^{\!\top}}{\sqrt{d_k}}$};
+    \node[mat, right=of S] (A) {$A = \softmax(S)$};
+    \node[mat, right=of A] (Z) {$Z = A \vV$};
+    \draw[->] (S) -- node[above]{\scriptsize normalisation} (A);
+    \draw[->] (A) -- node[above]{\scriptsize agrégation} (Z);
+    \node[below=0.3cm of S] {\scriptsize $S \in \R^{n_q \times n_k}$};
+    \node[below=0.3cm of A] {\scriptsize $A \in \R^{n_q \times n_k}$};
+    \node[below=0.3cm of Z] {\scriptsize $Z \in \R^{n_q \times d_v}$};
+  \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+% =====================================================================
+\section{Self-attention, masques, causalité}
+
+\begin{frame}{5.~Self-attention}
+  Entrée $\vx \in \R^{n \times d}$ et matrices apprises :
+  \[
+    \vQ = \vx \vW^{\!Q},\quad \vK = \vx \vW^{\!K},\quad \vV = \vx \vW^{\!V},
+    \qquad Z = \Att(\vQ, \vK, \vV).
+  \]
+  \medskip
+  \begin{itemize}
+    \item Chaque position compare sa requête \emph{à toutes les autres
+          positions} de la séquence.
+    \item Dépendances globales en \textbf{une seule opération}, pas
+          de récursion temporelle.
+    \item Parallélisable $\Rightarrow$ exploite les GPU efficacement.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{5.~Masquage causal (auto-régression)}
+  Pour générer $x_t$, on ne doit \emph{pas} regarder le futur $(t+1, \dots)$.
+  On ajoute un masque $M$ :
+  \[
+    \Att(\vQ, \vK, \vV) = \softmax\!\Bigl(\tfrac{\vQ \vK^{\!\top} + M}{\sqrt{d_k}}\Bigr)\, \vV,
+    \qquad
+    M_{ij} =
+    \begin{cases}
+      0          & \text{si } j \leq i,\\
+      -\infty    & \text{si } j > i.
+    \end{cases}
+  \]
+  \medskip
+  \begin{infobox}
+    Conséquence : la softmax met une probabilité \emph{exactement nulle}
+    sur les positions futures.
+  \end{infobox}
+\end{frame}
+
+\begin{frame}{5.~Schéma : masque triangulaire}
+  \begin{center}
+  \begin{tikzpicture}[>=Latex, x=0.5cm, y=0.5cm]
+    \def\N{5}
+    \foreach \row in {1,...,\N}{
+      \foreach \col in {1,...,\N}{
+        \pgfmathtruncatemacro{\yy}{\N-\row}
+        \ifnum\col>\row\relax
+          \fill[gray!30] (\col-1,\yy) rectangle (\col,\yy+1);
+        \else
+          \fill[espritBlue!15] (\col-1,\yy) rectangle (\col,\yy+1);
+        \fi
+        \draw (\col-1,\yy) rectangle (\col,\yy+1);
+      }
+    }
+    \node at (2.5,-0.9) {\small Gris : positions masquées ($j > i$) \quad Bleu : autorisées};
+  \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+% =====================================================================
+\section{Multi-Head Attention (MHA)}
+
+\begin{frame}{6.~Multi-Head Attention}
+  Au lieu d'une seule projection, on utilise $H$ \emph{têtes} :
+  \begin{thbox}[{MHA}]
+    \[
+      \mathrm{head}_h = \Att(\vQ \vW_h^{\!Q}, \vK \vW_h^{\!K}, \vV \vW_h^{\!V}),
+    \]
+    \[
+      \MHA(\vQ, \vK, \vV) = \mathrm{Concat}(\mathrm{head}_1, \dots, \mathrm{head}_H)\, \vW^{\!O}.
+    \]
+  \end{thbox}
+  \medskip
+  \begin{itemize}
+    \item Plusieurs sous-espaces appris en parallèle.
+    \item Capture de relations \emph{de natures différentes}
+          (syntaxe, sémantique, position relative\ldots).
+    \item Choix typique : $H = 8$, $d_k = d_v = d / H$.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{6.~Schéma : MHA détaillé}
+  \begin{center}
+  \begin{tikzpicture}[>=Latex, node distance=0.8cm,
+    box/.style={draw, rounded corners, minimum width=2.2cm, minimum height=0.7cm, align=center, fill=espritBlue!10},
+    small/.style={draw, rounded corners, minimum width=2.2cm, minimum height=0.6cm, align=center, fill=espritAccent!10},
+    tinybox/.style={draw, rounded corners, minimum width=2.0cm, minimum height=0.5cm, align=center, fill=espritBlue!5}]
+    \node[box] (in) {$\vx$};
+    \node[tinybox, below left=0.6cm and 1.3cm of in] (p1) {$\vW^{\!Q}_1, \vW^{\!K}_1, \vW^{\!V}_1$};
+    \node[tinybox, below=0.6cm of in] (p2) {$\vW^{\!Q}_2, \vW^{\!K}_2, \vW^{\!V}_2$};
+    \node[tinybox, below right=0.6cm and 1.3cm of in] (pH) {$\vW^{\!Q}_H, \vW^{\!K}_H, \vW^{\!V}_H$};
+    \node[small, below=0.7cm of p1] (h1) {head 1};
+    \node[small, below=0.7cm of p2] (h2) {head 2};
+    \node[small, below=0.7cm of pH] (h3) {head $H$};
+    \node[box, below=0.8cm of h2] (cat) {Concat};
+    \node[box, below=0.6cm of cat] (wo) {$\vW^{\!O}$};
+    \node[box, below=0.6cm of wo] (out) {Sortie};
+    \draw[->] (in) -- (p1); \draw[->] (in) -- (p2); \draw[->] (in) -- (pH);
+    \draw[->] (p1) -- (h1); \draw[->] (p2) -- (h2); \draw[->] (pH) -- (h3);
+    \draw[->] (h1) -- (cat); \draw[->] (h2) -- (cat); \draw[->] (h3) -- (cat);
+    \draw[->] (cat) -- (wo); \draw[->] (wo) -- (out);
+  \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+% =====================================================================
+\section{Bloc Transformer}
+
+\begin{frame}{7.~Bloc Transformer (encodeur)}
+  \[
+    \vx \rightarrow \MHA \rightarrow \text{Add \& Norm} \rightarrow \FFN \rightarrow \text{Add \& Norm}
+  \]
+  \medskip
+  \begin{center}
+  \begin{tikzpicture}[>=Latex, node distance=0.7cm,
+    box/.style={draw, rounded corners, minimum width=6.5cm, minimum height=0.8cm, align=center, fill=espritBlue!10}]
+    \node[box] (xx) {Entrée $\vx$};
+    \node[box, below=of xx] (mha) {Multi-Head Attention};
+    \node[box, below=of mha] (an1) {Add \& Norm (résidu $+ \LN$)};
+    \node[box, below=of an1] (ffn) {FFN : $\sigma(\vx \vW_1 + \vb_1)\vW_2 + \vb_2$};
+    \node[box, below=of ffn] (an2) {Add \& Norm};
+    \draw[->] (xx) -- (mha);
+    \draw[->] (mha) -- (an1);
+    \draw[->] (an1) -- (ffn);
+    \draw[->] (ffn) -- (an2);
+  \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+\begin{frame}{7.~Résidus et normalisation}
+  \begin{itemize}
+    \item \textbf{Résidu} : facilite l'entraînement de réseaux profonds.
+    \[ Y = \vx + \mathrm{Sublayer}(\vx). \]
+    \item \textbf{LayerNorm} : stabilise les activations.
+    \[
+      \LN(\vx) = \frac{\vx - \mu}{\sqrt{\sigma^2 + \varepsilon}} \odot \gamma + \beta.
+    \]
+    \item \textbf{Dropout} souvent appliqué dans MHA et FFN pour la régularisation.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{7.~FFN — Feed-Forward Network}
+  Appliqué \emph{indépendamment} à chaque position :
+  \[
+    \FFN(\vx) = \sigma(\vx \vW_1 + \vb_1)\, \vW_2 + \vb_2.
+  \]
+  \medskip
+  \begin{itemize}
+    \item $\sigma$ : ReLU ou GELU.
+    \item Augmente la capacité non-linéaire.
+    \item Dimension interne souvent $d_{ff} = 4\,d$.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\section{Encodage positionnel}
+
+\begin{frame}{8.~Pourquoi un encodage positionnel ?}
+  L'attention pure est \textbf{permutation-invariante} : si on permute les
+  tokens, les mêmes paires sont comparées et le résultat est inchangé.
+  \medskip
+  \begin{infobox}
+    On ajoute une information de position $P \in \R^{n \times d}$ :
+    \[ \vx' = \vx + P. \]
+  \end{infobox}
+  \medskip
+  Deux familles :
+  \begin{itemize}
+    \item Encodage \emph{fixe} sinusoïdal (Vaswani et al.).
+    \item Encodage \emph{appris} (embedding positionnel).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{8.~Encodage sinusoïdal --- formules}
+  Pour position $\mathrm{pos}$ et dimension $i$ :
+  \[
+    PE(\mathrm{pos}, 2i)   = \sin\!\Bigl(\tfrac{\mathrm{pos}}{10000^{2i/d}}\Bigr),
+    \quad
+    PE(\mathrm{pos}, 2i+1) = \cos\!\Bigl(\tfrac{\mathrm{pos}}{10000^{2i/d}}\Bigr).
+  \]
+  \medskip
+  \begin{itemize}
+    \item Permet d'extrapoler à des longueurs jamais vues.
+    \item Les différences de positions sont représentables linéairement.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\section{Complexité et bonnes pratiques}
+
+\begin{frame}{9.~Complexité de la self-attention}
+  Pour une séquence de longueur $n$ :
+  \begin{itemize}
+    \item Calcul de $\vQ \vK^{\!\top}$ : $\mathcal{O}(n^2 d)$ opérations.
+    \item Mémoire de la matrice d'attention : $\mathcal{O}(n^2)$.
+  \end{itemize}
+  \medskip
+  \begin{warnbox}
+    Pour $n \gg 10^4$, ces coûts deviennent prohibitifs. Variantes :
+    sparse attention, attention linéaire, chunking, FlashAttention.
+  \end{warnbox}
+\end{frame}
+
+\begin{frame}{9.~Stabilité et bonnes pratiques}
+  \begin{itemize}
+    \item Mise à l'échelle $1/\sqrt{d_k}$ : indispensable.
+    \item Masques (padding, causal) : longueurs variables et auto-régression.
+    \item Dropout sur l'attention : régularisation.
+    \item Normalisation et résidus : entraînement stable en profondeur.
+    \item Initialisation soignée des $\vW^Q, \vW^K, \vW^V$ (Xavier / scaled).
+    \item \emph{Pre-norm} (LN avant le bloc) souvent plus stable que \emph{post-norm}.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\section{Code Keras / TensorFlow}
+
+\begin{frame}[fragile=singleslide]{10.~Attention Keras (base)}
+\begin{lstlisting}
+import tensorflow as tf
+from tensorflow.keras.layers import Input, Attention
+from tensorflow.keras.models import Model
+
+T, d = 20, 64
+q = Input(shape=(T, d))
+v = Input(shape=(T, d))
+
+ctx = Attention()([q, v])     # (batch, T, d)
+model = Model([q, v], ctx)
+model.summary()
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile=singleslide]{10.~LSTM + self-attention (régression)}
+\begin{lstlisting}
+import tensorflow as tf
+from tensorflow.keras.layers import Input, LSTM, Dense, Attention
+from tensorflow.keras.models import Model
+
+T = 32
+inputs = Input(shape=(T, 1))
+h = LSTM(64, return_sequences=True)(inputs)
+
+a = Attention()([h, h])       # self-attention
+context = a[:, -1, :]         # dernier pas de temps
+out = Dense(1)(context)
+
+model = Model(inputs, out)
+model.compile(optimizer="adam", loss="mse")
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile=singleslide]{10.~Couche attention custom (renvoie aussi $\alpha$)}
+\begin{lstlisting}
+import tensorflow as tf
+from tensorflow.keras.layers import Layer
+
+class DotAttention(Layer):
+    def call(self, q, k, v, mask=None):
+        scores = tf.matmul(q, k, transpose_b=True)  # (B, Tq, Tk)
+        if mask is not None:
+            scores += (mask * -1e9)
+        w = tf.nn.softmax(scores, axis=-1)          # (B, Tq, Tk)
+        ctx = tf.matmul(w, v)                       # (B, Tq, d)
+        return ctx, w
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile=singleslide]{10.~Exemple d'utilisation}
+\begin{lstlisting}
+q = tf.random.normal((8, 1, 64))
+k = tf.random.normal((8, 32, 64))
+v = tf.random.normal((8, 32, 64))
+
+att = DotAttention()
+ctx, w = att(q, k, v)
+
+print(ctx.shape)  # (8, 1, 64)
+print(w.shape)    # (8, 1, 32)
+\end{lstlisting}
+\end{frame}
+
+% =====================================================================
+\section{Mini-projet : séries temporelles}
+
+\begin{frame}{11.~Mini-projet --- objectif}
+  \begin{infobox}[Objectif]
+    Construire un notebook qui prédit une série temporelle (synthétique
+    ou réelle) avec un modèle \textbf{LSTM + attention}, et qui visualise
+    les poids $\alpha$.
+  \end{infobox}
+  \medskip
+  \begin{itemize}
+    \item Création des fenêtres temporelles
+    \item Split chronologique train / val / test
+    \item Entraînement (MSE)
+    \item Évaluation (MSE / MAE) + visualisation
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile=singleslide]{11.~Code : création des fenêtres}
+\begin{lstlisting}
+import numpy as np
+
+def make_windows(series, L=32):
+    X, y = [], []
+    for t in range(len(series) - L):
+        X.append(series[t:t + L])
+        y.append(series[t + L])
+    return np.array(X)[..., None], np.array(y)
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile=singleslide]{11.~Code : modèle LSTM + attention}
+\begin{lstlisting}
+import tensorflow as tf
+from tensorflow.keras.layers import Input, LSTM, Dense, Attention
+from tensorflow.keras.models import Model
+
+L = 32
+inputs = Input(shape=(L, 1))
+h = LSTM(64, return_sequences=True)(inputs)
+a = Attention()([h, h])     # (B, L, 64)
+context = a[:, -1, :]
+out = Dense(1)(context)
+
+model = Model(inputs, out)
+model.compile(optimizer="adam", loss="mse")
+\end{lstlisting}
+\end{frame}
+
+% =====================================================================
+\section{Conclusion}
+
+\begin{frame}{Conclusion}
+  \begin{itemize}
+    \item Attention : pondération \emph{dynamique}, contexte adaptatif.
+    \item Scaled dot-product : calcul matriciel efficace, GPU-friendly.
+    \item Self-attention $+$ masques : base des modèles auto-régressifs (GPT, Llama).
+    \item Multi-head $+$ blocs Transformer : architecture moderne dominante (BERT, ViT, T5).
+    \item En séries temporelles : capture de dépendances longues
+          $+$ \emph{interprétabilité} via les poids.
+  \end{itemize}
+  \medskip
+  \begin{center}
+    \Large\bfseries Merci.
+  \end{center}
+  \begin{center}
+    \footnotesize
+    \auteurNom\ -- \auteurEmail\ -- \auteurInstitution
+  \end{center}
+\end{frame}
+
+\end{document}
