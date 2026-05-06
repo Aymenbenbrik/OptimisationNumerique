@@ -1,0 +1,197 @@
+% =========================================================
+% Polycopié final — Module Optimisation numérique
+% 3 chapitres : Optimizers · RNN/GRU/LSTM · Attention/Transformers
+% Auteur : Aymen Ben Brik (aymen.benbrik@esprit.tn)
+% Esprit School of Business
+%
+% Compilation : pdflatex polycopie.tex (deux fois pour la TOC et
+% les références croisées entre chapitres).
+% =========================================================
+\documentclass[a4paper,11pt,oneside]{book}
+
+\input{../preamble/poly-preamble.tex}
+
+\title{\moduleNom}
+\author{\auteurNom}
+\date{\anneeUniversitaire}
+
+\begin{document}
+
+% =========================================================
+% Frontmatter : page de garde, avant-propos, table des matières
+% =========================================================
+\frontmatter
+\pagestyle{empty}
+
+% --- Page de garde personnalisée ---
+\begin{titlepage}
+\centering
+\vspace*{1.5cm}
+{\scshape\large \auteurInstitution \par}
+\vspace{0.3cm}
+{\large Année universitaire \anneeUniversitaire \par}
+\vspace{2.0cm}
+
+\rule{\textwidth}{1.2pt}\par
+\vspace{0.5cm}
+{\Huge\bfseries \moduleNom \par}
+\vspace{0.4cm}
+{\Large Optimiseurs $\cdot$ Réseaux de neurones récurrents $\cdot$ Attention et Transformers \par}
+\vspace{0.5cm}
+\rule{\textwidth}{1.2pt}\par
+
+\vspace{2.0cm}
+{\large Polycopié de cours \par}
+
+\vfill
+{\Large\bfseries \auteurNom \par}
+\vspace{0.4cm}
+{\large \auteurRole \par}
+\vspace{0.3cm}
+{\large \href{mailto:\auteurEmail}{\auteurEmail} \par}
+
+\vspace{1.0cm}
+\end{titlepage}
+
+% --- Page de copyright / version ---
+\thispagestyle{empty}
+\vspace*{\fill}
+\noindent\small
+\textbf{\moduleNom} --- Polycopié de cours.\\[2pt]
+Auteur : \auteurNom\ (\auteurRole), \auteurInstitution.\\[2pt]
+Contact : \href{mailto:\auteurEmail}{\auteurEmail}.\\[2pt]
+Année universitaire : \anneeUniversitaire.\\[6pt]
+Compilation : \today.\\[6pt]
+Document destiné aux étudiants des filières LMAD, MDSI, MKD, GAMMA et
+formations associées de \auteurInstitution. Toute reproduction ou
+diffusion publique nécessite l'accord de l'auteur.
+\vspace*{1cm}
+\newpage
+
+% --- Avant-propos ---
+\chapter*{Avant-propos}
+\addcontentsline{toc}{chapter}{Avant-propos}
+\pagestyle{fancy}
+
+Ce polycopié accompagne le cours \emph{\moduleNom} dispensé à
+\auteurInstitution. Il rassemble en un document unique trois
+chapitres complémentaires.
+
+\medskip
+Le \textbf{chapitre~\ref{ch:optimizers}} introduit les optimiseurs du
+premier ordre utilisés en \emph{deep learning} : descente de gradient,
+Momentum, RMSProp, Adam. Le fil conducteur est la
+\emph{moyenne mobile pondérée exponentielle} (EWMA), brique
+mathématique commune à ces algorithmes.
+
+\medskip
+Le \textbf{chapitre~\ref{ch:rnn}} présente les architectures
+récurrentes pour traiter les séquences : RNN \emph{vanilla},
+GRU, et LSTM. Le diagnostic des phénomènes de
+vanishing / exploding gradients y est posé rigoureusement, et les
+formules de comptage des paramètres sont démontrées.
+
+\medskip
+Le \textbf{chapitre~\ref{ch:attention}} couvre le mécanisme d'attention
+et les Transformers, qui constituent l'architecture dominante du
+\emph{deep learning} moderne. Le facteur $1/\sqrt{d_k}$, la
+permutation-équivariance et l'encodage positionnel sinusoïdal y sont
+justifiés mathématiquement.
+
+\medskip
+Chaque chapitre est accompagné de slides Beamer
+(thème Metropolis 16:9) et d'un TP en Python (énoncé, correction,
+canevas étudiant et solution complète). Un \textbf{projet intégrateur}
+final mobilise les notions des trois chapitres.
+
+\medskip\medskip
+\noindent
+Bonne lecture.\par\medskip
+\hfill\auteurNom\par
+\hfill\textit{\auteurEmail}\par
+
+\vspace*{2cm}
+
+% --- Table des matières ---
+\tableofcontents
+\thispagestyle{fancy}
+
+% =========================================================
+% Mainmatter : les trois chapitres
+% =========================================================
+\mainmatter
+
+\input{../chapitre1-optimizers/chapitre.tex}
+
+\input{../chapitre2-rnn/chapitre.tex}
+
+\input{../chapitre3-attention/chapitre.tex}
+
+% =========================================================
+% Backmatter : bibliographie indicative
+% =========================================================
+\backmatter
+
+\chapter*{Références indicatives}
+\addcontentsline{toc}{chapter}{Références indicatives}
+
+\noindent\textbf{Optimiseurs.}
+\begin{itemize}
+  \item A.~L.~Cauchy, \emph{Méthode générale pour la résolution des systèmes
+        d'équations simultanées}, Comptes Rendus de l'Académie des Sciences,
+        1847.
+  \item H.~Robbins, S.~Monro, \emph{A Stochastic Approximation Method},
+        Annals of Mathematical Statistics, 1951.
+  \item B.~T.~Polyak, \emph{Some methods of speeding up the convergence
+        of iteration methods}, USSR Comput.\ Math.\ \& Math.\ Phys., 1964.
+  \item Y.~Nesterov, \emph{A method for unconstrained convex minimization
+        with rate of convergence $O(1/k^2)$}, Soviet Math.\ Dokl., 1983.
+  \item G.~Hinton, \emph{Neural Networks for Machine Learning},
+        cours Coursera, lecture 6e, 2012.
+  \item D.~P.~Kingma, J.~L.~Ba, \emph{Adam: A Method for Stochastic
+        Optimization}, ICLR, 2015 (arXiv:1412.6980).
+  \item I.~Loshchilov, F.~Hutter, \emph{Decoupled Weight Decay
+        Regularization} (AdamW), ICLR, 2019.
+\end{itemize}
+
+\noindent\textbf{Réseaux récurrents.}
+\begin{itemize}
+  \item J.~Elman, \emph{Finding structure in time}, Cognitive Science, 1990.
+  \item S.~Hochreiter, J.~Schmidhuber, \emph{Long short-term memory},
+        Neural Computation, 1997.
+  \item R.~Pascanu, T.~Mikolov, Y.~Bengio, \emph{On the difficulty of
+        training recurrent neural networks}, ICML, 2013.
+  \item K.~Cho \emph{et al.}, \emph{Learning Phrase Representations using
+        RNN Encoder--Decoder for Statistical Machine Translation},
+        EMNLP, 2014.
+  \item J.~Chung \emph{et al.}, \emph{Empirical Evaluation of Gated
+        Recurrent Neural Networks on Sequence Modeling}, NIPS Workshop, 2014.
+\end{itemize}
+
+\noindent\textbf{Attention et Transformers.}
+\begin{itemize}
+  \item D.~Bahdanau, K.~Cho, Y.~Bengio, \emph{Neural Machine Translation
+        by Jointly Learning to Align and Translate}, ICLR, 2015.
+  \item M.-T.~Luong, H.~Pham, C.~D.~Manning, \emph{Effective Approaches
+        to Attention-based Neural Machine Translation}, EMNLP, 2015.
+  \item A.~Vaswani \emph{et al.}, \emph{Attention Is All You Need},
+        NeurIPS, 2017.
+  \item J.~Devlin \emph{et al.}, \emph{BERT: Pre-training of Deep
+        Bidirectional Transformers for Language Understanding}, NAACL, 2019.
+  \item A.~Dosovitskiy \emph{et al.}, \emph{An Image is Worth 16x16 Words:
+        Transformers for Image Recognition at Scale} (ViT), ICLR, 2021.
+  \item T.~Dao \emph{et al.}, \emph{FlashAttention: Fast and
+        Memory-Efficient Exact Attention with IO-Awareness}, NeurIPS, 2022.
+\end{itemize}
+
+\noindent\textbf{Manuels généraux.}
+\begin{itemize}
+  \item I.~Goodfellow, Y.~Bengio, A.~Courville, \emph{Deep Learning},
+        MIT Press, 2016.
+  \item Y.~Nesterov, \emph{Introductory Lectures on Convex Optimization},
+        Springer, 2004 (chapitre 2 pour la convergence GD).
+  \item C.~M.~Bishop, \emph{Pattern Recognition and Machine Learning},
+        Springer, 2006.
+\end{itemize}
+
+\end{document}
