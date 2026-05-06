@@ -73,8 +73,12 @@
 }
 \lstset{style=pythonstyle}
 
-% --- Macros communes ---
-\input{../../preamble/macros.tex}
+% --- Macros communes (chemin configurable) ---
+% Par défaut, td-tp-preamble.tex est inclus depuis chapitreX/tpY/, donc
+% les macros sont à ../../preamble/. Pour d'autres profondeurs (e.g.
+% projet-final/), redéfinir \macrosPath via \newcommand AVANT le \input.
+\providecommand{\macrosPath}{../../preamble/macros.tex}
+\input{\macrosPath}
 
 % --- Compteur d'exercices ---
 \newcounter{excounter}

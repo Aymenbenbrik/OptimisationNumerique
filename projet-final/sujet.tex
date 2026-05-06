@@ -1,0 +1,247 @@
+% =========================================================
+% Projet final intégrateur — Module Optimisation numérique
+% Auteur : Aymen Ben Brik (aymen.benbrik@esprit.tn)
+% Esprit School of Business
+% =========================================================
+\documentclass[a4paper,11pt]{article}
+
+\newcommand{\TPnumero}{Projet final}
+\newcommand{\macrosPath}{../preamble/macros.tex}
+\input{../preamble/td-tp-preamble.tex}
+
+\title{Projet final intégrateur\\[2pt]
+\large Prévision de série temporelle multi-horizon\\
+\large Optimiseur custom $+$ Récurrent $+$ Attention}
+\author{\auteurNom\\\auteurEmail\\\auteurInstitution}
+\date{\anneeUniversitaire}
+
+\begin{document}
+\maketitle
+
+% =========================================================
+\section*{Contexte et objectifs}
+
+Ce projet final mobilise les notions des trois chapitres du module :
+\begin{itemize}
+  \item \textbf{Ch.~1 Optimiseurs} : implémentation \emph{from scratch}
+        d'un optimiseur custom et intégration dans Keras.
+  \item \textbf{Ch.~2 Réseaux récurrents} : comparaison SimpleRNN /
+        GRU / LSTM sur une tâche de prévision.
+  \item \textbf{Ch.~3 Attention} : ajout d'une couche d'attention
+        et interprétation des poids.
+\end{itemize}
+
+\noindent
+La tâche-fil-rouge est la \emph{prévision multi-horizon} d'une série
+temporelle : à partir d'une fenêtre $[s_{t-L+1}, \dots, s_t]$ de
+$L = 48$ pas, on cherche à prédire les $h$ pas suivants pour
+$h \in \{1, 5, 20\}$. On évaluera chaque modèle sur les trois horizons
+afin de mettre en évidence des comportements différents.
+
+\section*{Cadre}
+\begin{itemize}
+  \item Langage : Python 3, dépendances : \texttt{numpy},
+        \texttt{matplotlib}, \texttt{tensorflow} ($\geq 2.10$).
+  \item Reproductibilité : \texttt{numpy.random.seed(42)} et
+        \texttt{tf.random.set\_seed(42)}.
+  \item Le canevas \texttt{seed/projet.py} fournit la structure et
+        les signatures à remplir. La solution complète est dans
+        \texttt{correction/projet.py}.
+  \item Rendu attendu :
+        \begin{itemize}
+          \item un fichier \texttt{projet\_<nom>.py} reproductible ;
+          \item un rapport PDF de 4 à 6 pages avec figures
+                et discussion des résultats ;
+          \item soutenance individuelle de 10 minutes.
+        \end{itemize}
+\end{itemize}
+
+% =========================================================
+\section*{Données : série temporelle multi-saisonnalité}
+
+On génère une série synthétique combinant deux saisonnalités et un bruit :
+\[
+  s_t = \underbrace{\sin(2\pi t / 50)}_{\text{cycle long}}
+      + 0{.}5 \underbrace{\sin(2\pi t / 7)}_{\text{cycle court}}
+      + \underbrace{0{.}1\,\varepsilon_t}_{\text{bruit}},
+  \qquad \varepsilon_t \sim \mathcal{N}(0, 1),
+  \qquad t = 0, \dots, 2999.
+\]
+Le canevas fournit la fonction \texttt{make\_series} qui génère cette
+série et la fonction \texttt{make\_windows\_multi\_horizon(s, L, H)}
+qui produit les tenseurs $X \in \R^{N \times L \times 1}$ et
+$Y \in \R^{N \times H}$ (cible : les $H$ pas suivants).
+
+\medskip
+\textbf{Split chronologique} : $70\%$ train, $15\%$ validation, $15\%$ test
+(et non pas un split aléatoire, pour respecter la causalité temporelle).
+
+% =========================================================
+\begin{exercise}[Partie A : Optimiseur AdamW \emph{from scratch}]
+On rappelle l'algorithme \textbf{AdamW} (Loshchilov \& Hutter, 2019) :
+\[
+\begin{aligned}
+  \vm_t &= \beta_1\, \vm_{t-1} + (1-\beta_1)\, g_t,\\
+  \vv_t &= \beta_2\, \vv_{t-1} + (1-\beta_2)\, g_t \odot g_t,\\
+  \widehat{\vm}_t &= \vm_t / (1-\beta_1^{t}),
+  \quad
+  \widehat{\vv}_t = \vv_t / (1-\beta_2^{t}),\\
+  \param_t &= \param_{t-1} - \lr\Bigl( \widehat{\vm}_t / (\sqrt{\widehat{\vv}_t} + \varepsilon)
+                                    \;+\; \lambda\,\param_{t-1}\Bigr).
+\end{aligned}
+\]
+Le \emph{weight decay} $\lambda \param$ est appliqué \emph{après} la
+direction adaptative, et non injecté dans le gradient comme dans
+Adam$+$L2 classique.
+
+\textbf{(A.1)} Implémenter une classe \texttt{AdamWFromScratch} qui
+hérite de \texttt{tf.keras.optimizers.Optimizer} et qui effectue les
+mises à jour ci-dessus dans la méthode
+\texttt{update\_step(gradient, variable, learning\_rate)}.
+
+\textbf{(A.2)} Comparer sur un \texttt{LSTM(32)} simple (cf.\ Partie B,
+horizon $h = 1$, 30 epochs) :
+\begin{itemize}
+  \item \texttt{Adam} (Keras) avec \texttt{learning\_rate=1e-3} ;
+  \item \texttt{Adam(1e-3)} $+$ régularisation L2 manuelle $\lambda = 0{.}01$
+        sur les kernels (méthode \og{}Adam $+$ L2\fg{}) ;
+  \item \texttt{AdamWFromScratch(1e-3, weight\_decay=0.01)}.
+\end{itemize}
+Tracer les courbes de \texttt{val\_loss} sur la même figure. Discuter :
+quel optimiseur converge le plus vite, lequel généralise le mieux ?
+\end{exercise}
+
+% =========================================================
+\begin{exercise}[Partie B : SimpleRNN / GRU / LSTM]
+On compare les trois architectures récurrentes sur la prévision à
+horizon $h = 1$ (la sortie est un scalaire).
+
+\textbf{(B.1)} Construire trois modèles avec une couche récurrente à
+$n_h = 64$ unités suivie d'un \texttt{Dense(1)} :
+\begin{itemize}
+  \item \texttt{SimpleRNN(64)},
+  \item \texttt{GRU(64)},
+  \item \texttt{LSTM(64)}.
+\end{itemize}
+Pour chaque modèle, afficher \texttt{summary()} et vérifier le
+nombre de paramètres avec les formules du chapitre 2.
+
+\textbf{(B.2)} Entraîner les trois modèles 30 epochs avec
+\texttt{batch\_size=64} et \texttt{AdamWFromScratch(1e-3, weight\_decay=0.01)}.
+Tracer \texttt{val\_loss} sur la même figure.
+
+\textbf{(B.3)} Étendre à un horizon multiple $h \in \{1, 5, 20\}$ :
+remplacer \texttt{Dense(1)} par \texttt{Dense(H)} et la cible $Y$ par
+le vecteur des $H$ pas suivants. Ré-entraîner les trois modèles
+\emph{pour chaque horizon}. Reporter dans un tableau :
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+              & $h = 1$ & $h = 5$ & $h = 20$ \\
+\midrule
+SimpleRNN     & ?       & ?       & ?        \\
+GRU           & ?       & ?       & ?        \\
+LSTM          & ?       & ?       & ?        \\
+\bottomrule
+\end{tabular}
+\end{center}
+Discuter : quel modèle dégrade le plus avec l'horizon ?
+\end{exercise}
+
+% =========================================================
+\begin{exercise}[Partie C : LSTM $+$ attention]
+On reprend l'horizon $h = 5$ avec LSTM (qui s'avère le plus stable en
+général). On veut ajouter une couche d'attention pour deux raisons :
+(i) potentiellement améliorer les performances, (ii) obtenir une
+\emph{visualisation interprétable} via la matrice $\alpha$.
+
+\textbf{(C.1)} Construire un modèle :
+\begin{lstlisting}
+inp = Input(shape=(L, 1))
+h   = LSTM(64, return_sequences=True)(inp)
+a   = Attention()([h, h])             # self-attention
+ctx = a[:, -1, :]
+out = Dense(H)(ctx)                   # H = 5 pas
+model_lstm_attn = Model(inp, out)
+\end{lstlisting}
+Et un autre avec \texttt{MultiHeadAttention(num\_heads=4, key\_dim=16)}.
+
+\textbf{(C.2)} Comparer trois modèles : \texttt{LSTM} pur,
+\texttt{LSTM + Attention} simple, \texttt{LSTM + MHA}, sur 30 epochs,
+horizon $h = 5$, optimiseur \texttt{AdamWFromScratch}. Tracer les
+\texttt{val\_loss}.
+
+\textbf{(C.3)} Pour le modèle \texttt{LSTM + MHA}, extraire les poids
+d'attention $A \in \R^{H_{\text{heads}} \times L \times L}$ sur 5 fenêtres du
+test set. Visualiser avec \texttt{plt.imshow} les 4 matrices d'attention
+(une par tête). Que voit-on ? Les têtes se spécialisent-elles sur
+des lags spécifiques ?
+
+\textbf{(C.4) [bonus]} Créer un encodage positionnel sinusoïdal (cf.\
+chapitre 3) et l'ajouter à l'entrée du modèle MHA. Comparer.
+\end{exercise}
+
+% =========================================================
+\section*{Évaluation et grille de notation}
+
+Le projet est noté sur 100 points selon la grille suivante :
+
+\begin{center}
+\begin{tabular}{p{8cm}rl}
+\toprule
+\textbf{Critère}                                         & \textbf{Points} & \\
+\midrule
+A.1 \texttt{AdamWFromScratch} fonctionnelle (fit termine, gradient correct) & 15 \\
+A.2 Comparaison Adam / Adam$+$L2 / AdamW + discussion       & 10 \\
+B.1 Trois modèles RNN/GRU/LSTM construits, paramètres vérifiés & 10 \\
+B.2 Entraînement et courbes \texttt{val\_loss}             & 10 \\
+B.3 Tableau multi-horizon $\{1, 5, 20\}$ + discussion      & 15 \\
+C.1 Modèles LSTM$+$Attn et LSTM$+$MHA construits           & 10 \\
+C.2 Comparaison sur 3 modèles                              & 10 \\
+C.3 Visualisation et discussion des poids d'attention      & 10 \\
+Reproductibilité (seed, code propre, rapport)              & 5  \\
+Soutenance (10 min)                                        & 5  \\
+\midrule
+\textbf{Total}                                             & \textbf{100} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\medskip
+\noindent\textbf{Bonus.} Encodage positionnel (C.4 ; $+5$ points),
+qualité graphique du rapport ($+3$), comparaison avec un Transformer
+encoder-only complet ($+5$).
+
+% =========================================================
+\section*{Modalités de rendu}
+
+\begin{itemize}
+  \item \textbf{Code} : un fichier \texttt{projet\_<nom>.py} ou un
+        notebook \texttt{projet\_<nom>.ipynb} reproductible
+        (\texttt{seed = 42}).
+  \item \textbf{Rapport} : 4 à 6 pages PDF avec :
+        \begin{itemize}
+          \item rappel de la tâche et du jeu de données ;
+          \item description de l'optimiseur custom ;
+          \item tableau et figures de comparaison RNN/GRU/LSTM ;
+          \item visualisations des poids d'attention ;
+          \item discussion finale et limites.
+        \end{itemize}
+  \item \textbf{Soutenance} : 10 minutes par étudiant, 5 minutes de
+        questions.
+  \item \textbf{Date limite} : à fixer avec l'enseignant.
+\end{itemize}
+
+\bigskip
+\begin{attention}
+Les exercices nécessitent TensorFlow ($\geq 2.10$). À défaut
+d'installation locale, exécutez sur \emph{Google Colab} (GPU non
+indispensable, le projet tourne en moins de 10 min sur CPU).
+\end{attention}
+
+\bigskip
+\noindent\textit{Bon courage et bonne réussite !}\par\medskip
+\hfill\auteurNom\par
+\hfill\auteurEmail\par
+
+\end{document}
