@@ -1,0 +1,171 @@
+% =========================================================
+% TP2 — RNN, GRU, LSTM (énoncé étudiant)
+% Module Optimisation numérique — Chapitre 2
+% Auteur : Aymen Ben Brik (aymen.benbrik@esprit.tn)
+% Esprit School of Business
+% =========================================================
+\documentclass[a4paper,11pt]{article}
+
+\newcommand{\TPnumero}{TP2 -- RNN, GRU, LSTM}
+\input{../../preamble/td-tp-preamble.tex}
+
+\title{TP2 : Réseaux récurrents (RNN, GRU, LSTM)\\
+\large Comptage de paramètres, vanishing gradients, prédiction de séquences}
+\author{\auteurNom\\\auteurEmail\\\auteurInstitution}
+\date{\anneeUniversitaire}
+
+\begin{document}
+\maketitle
+
+\section*{Objectifs}
+\begin{itemize}
+  \item Calculer manuellement le nombre de paramètres d'une cellule
+        RNN, GRU, LSTM, et le vérifier avec Keras.
+  \item Observer expérimentalement les phénomènes de
+        vanishing / exploding gradient sur un RNN scalaire (NumPy).
+  \item Comparer SimpleRNN / GRU / LSTM sur la prédiction d'une série
+        temporelle bruitée.
+  \item Comparer GRU et LSTM sur une tâche de classification many-to-one
+        (parité d'une séquence binaire).
+\end{itemize}
+
+\section*{Cadre}
+\begin{itemize}
+  \item Langage : Python 3, dépendances : \texttt{numpy},
+        \texttt{matplotlib}, \texttt{tensorflow} ($\geq 2.10$).
+  \item Reproductibilité : \texttt{numpy.random.seed(42)}
+        et \texttt{tf.random.set\_seed(42)}.
+  \item Le canevas \texttt{seed.py} contient les signatures de
+        fonctions à compléter.
+  \item Rendu : un fichier \texttt{tp2\_<nom>.py} et un rapport PDF
+        de 2--3 pages avec figures et discussion.
+\end{itemize}
+
+% =========================================================
+\begin{exercise}[Comptage manuel et vérification Keras]
+On rappelle, pour une cellule récurrente avec entrée $\R^{n_x}$ et
+état caché $\R^{n_h}$ :
+\[
+  P_{\text{RNN}} = n_h(n_x{+}n_h{+}1),\quad
+  P_{\text{GRU}} = 3\,n_h(n_x{+}n_h{+}1),\quad
+  P_{\text{LSTM}} = 4\,n_h(n_x{+}n_h{+}1).
+\]
+\textbf{(1)} Pour les trois configurations ci-dessous, calculer
+\emph{à la main} $P_{\text{RNN}}$, $P_{\text{GRU}}$, $P_{\text{LSTM}}$.
+Remplir le tableau :
+\begin{center}
+\begin{tabular}{cccccc}
+\toprule
+$n_x$ & $n_h$ & RNN & GRU & LSTM & ratio LSTM/RNN \\
+\midrule
+$50$  & $32$  & ? & ? & ? & ? \\
+$100$ & $64$  & ? & ? & ? & ? \\
+$300$ & $128$ & ? & ? & ? & ? \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{(2)} Vérifier vos calculs avec un script utilisant
+\texttt{model.summary()} de Keras (cf.\ canevas).
+
+\textbf{(3)} Que vaut le ratio LSTM/RNN à la limite $n_h \to \infty$,
+$n_x$ fixe ?
+\end{exercise}
+
+% =========================================================
+\begin{exercise}[Vanishing / Exploding sur un RNN scalaire]
+On considère le RNN scalaire sans non-linéarité :
+\[
+  h_t = w \cdot h_{t-1}, \qquad h_0 = 1, \quad w \in \R.
+\]
+\textbf{(1)} Implémenter \texttt{rnn\_scalar(w, T)} qui renvoie
+$(h_0, h_1, \dots, h_T)$.
+
+\textbf{(2)} Pour $w \in \{0{.}9,\, 1{.}0,\, 1{.}1\}$ et $T = 200$,
+tracer $\abs{h_t}$ en \emph{échelle log} sur le même graphe. Vérifier
+les valeurs du cours :
+\[
+  h_{100}(0{.}9) \approx 2{.}66 \cdot 10^{-5}, \quad
+  h_{100}(1{.}1) \approx 1{.}38 \cdot 10^{4}.
+\]
+
+\textbf{(3)} \textbf{Effet du gradient clipping}. Implémenter la
+fonction \texttt{clip\_grad(g, tau)} qui renvoie
+$g \cdot \min(1, \tau / \abs{g})$.
+Simuler l'algorithme de mise à jour $h_t = h_{t-1} - 0{.}1\,(w h_{t-1})$
+avec $w = 1{.}1$, $h_0 = 1$, sur $T = 100$ pas, sans puis avec
+clipping ($\tau = 1$). Tracer les deux trajectoires.
+
+\textbf{(4)} On passe à un RNN scalaire \emph{avec} tanh :
+$h_t = \tnh(w h_{t-1})$. Pour $w = 2{.}0$ et $h_0 = 0{.}5$, montrer
+empiriquement (par simulation) que $\abs{h_t}$ ne diverge pas, mais
+que $\abs{\partial h_T / \partial h_0}$ tend vers $0$ ou reste borné.
+\end{exercise}
+
+% =========================================================
+\begin{exercise}[Prédiction de série temporelle]
+On génère une série temporelle synthétique (sinusoïde $+$ bruit) :
+\[
+  s_t = \sin(2\pi t / 50) + 0{.}1\,\varepsilon_t, \quad
+  \varepsilon_t \sim \mathcal{N}(0, 1), \quad t = 0, \dots, 1999.
+\]
+On découpe en fenêtres glissantes : entrée $(s_t, s_{t+1}, \dots, s_{t+19})$,
+cible $s_{t+20}$.
+
+\textbf{(1)} Construire les tenseurs \texttt{X} de forme
+\texttt{(N, 20, 1)} et \texttt{Y} de forme \texttt{(N,)}, puis splitter
+$80\%$ train / $20\%$ test.
+
+\textbf{(2)} Construire 3 modèles Keras avec une couche récurrente à
+$32$ unités suivie d'un \texttt{Dense(1)} :
+\begin{itemize}
+  \item \texttt{SimpleRNN(32)},
+  \item \texttt{GRU(32)},
+  \item \texttt{LSTM(32)}.
+\end{itemize}
+Compiler avec \texttt{loss="mse"}, \texttt{optimizer=Adam(1e-3)}.
+Afficher le \texttt{summary()} de chaque modèle et vérifier le nombre
+de paramètres avec les formules de l'exercice 1 (avec $n_x = 1$ et
+$n_h = 32$).
+
+\textbf{(3)} Entraîner les 3 modèles 20 epochs ($\text{batch\_size} = 32$).
+Tracer sur la même figure les courbes \texttt{val\_loss} en log.
+
+\textbf{(4)} Sur les 200 derniers points du test, tracer la prédiction
+de chacun des 3 modèles et la valeur réelle. Comparer.
+\end{exercise}
+
+% =========================================================
+\begin{exercise}[Classification many-to-one --- parité]
+On veut apprendre à classifier des séquences binaires de longueur
+$T = 50$ selon la \emph{parité} du nombre de $1$ qu'elles contiennent
+(label $0$ si pair, $1$ si impair).
+
+\textbf{(1)} Construire un dataset de $N = 5000$ séquences :
+$x \in \{0, 1\}^{50}$ tirées uniformément, et $y = (\sum_t x_t) \bmod 2$.
+
+\textbf{(2)} Comparer un \texttt{GRU(16)} et un \texttt{LSTM(16)},
+suivi d'un \texttt{Dense(1, activation="sigmoid")}, sur 30 epochs.
+\texttt{loss="binary\_crossentropy"}, \texttt{optimizer=Adam(1e-3)}.
+
+\textbf{(3)} Comparer la \texttt{val\_accuracy} finale et le nombre
+de paramètres. Discuter : pourquoi cette tâche est-elle difficile pour
+un RNN \emph{vanilla} (pas demandée explicitement) ?
+\end{exercise}
+
+% =========================================================
+\begin{exercise}[Bonus : effet de la taille cachée]
+Reprendre l'exercice 3 et tracer la \texttt{val\_loss} finale (après
+20 epochs) en fonction de $n_h \in \{8, 16, 32, 64, 128\}$ pour les
+trois architectures (SimpleRNN, GRU, LSTM). Discuter le compromis
+\emph{capacité / overfitting / coût d'entraînement}.
+\end{exercise}
+
+\bigskip
+\begin{attention}
+Les exercices 3, 4, 5 nécessitent \texttt{tensorflow}. Si TF n'est pas
+disponible localement, vous pouvez les exécuter sur \emph{Google Colab}
+(temps de calcul attendu : moins de 5 minutes par exercice).
+\end{attention}
+
+\end{document}

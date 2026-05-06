@@ -1,0 +1,184 @@
+% =========================================================
+% TP2 — RNN, GRU, LSTM (correction enseignant)
+% Module Optimisation numérique — Chapitre 2
+% Auteur : Aymen Ben Brik (aymen.benbrik@esprit.tn)
+% Esprit School of Business
+% =========================================================
+\documentclass[a4paper,11pt]{article}
+
+\newcommand{\TPnumero}{TP2 -- Correction}
+\input{../../preamble/td-tp-preamble.tex}
+
+\title{TP2 : Réseaux récurrents (RNN, GRU, LSTM)\\
+\large \emph{Correction enseignant}}
+\author{\auteurNom\\\auteurEmail\\\auteurInstitution}
+\date{\anneeUniversitaire}
+
+\begin{document}
+\maketitle
+
+\noindent\emph{Le code de référence complet est dans
+\texttt{correction.py} ; ce document donne les valeurs analytiques
+attendues et les commentaires pédagogiques.}
+
+% =========================================================
+\setcounter{excounter}{0}
+\begin{exercise}[Comptage manuel et vérification Keras]\end{exercise}
+
+\begin{corrige}
+\textbf{(1)} Application directe des formules :
+
+\noindent
+\begin{tabular}{cccccc}
+\toprule
+$n_x$ & $n_h$ & RNN & GRU & LSTM & ratio LSTM/RNN \\
+\midrule
+$50$  & $32$  & $32 \cdot 83 = 2\,656$       & $7\,968$  & $10\,624$ & $4{.}00$ \\
+$100$ & $64$  & $64 \cdot 165 = 10\,560$     & $31\,680$ & $42\,240$ & $4{.}00$ \\
+$300$ & $128$ & $128 \cdot 429 = 54\,912$    & $164\,736$ & $219\,648$ & $4{.}00$ \\
+\bottomrule
+\end{tabular}
+
+\textbf{(2)} Le script \texttt{correction.py} (fonction
+\texttt{exercice1}) crée les modèles Keras et confirme ces nombres
+\emph{exactement} (à condition d'utiliser \texttt{reset\_after=False}
+pour GRU, sinon Keras ajoute un biais supplémentaire de $n_h$ par porte,
+soit $+3 n_h$ paramètres).
+
+\textbf{(3)} Le ratio LSTM/RNN est exactement $4$ \emph{quel que soit}
+$(n_x, n_h)$ : LSTM a $4$ portes (forget, input, output, candidate),
+chacune coûtant la même chose qu'une cellule RNN. C'est aussi vrai à
+la limite $n_h \to \infty$. Plus précisément, $n_h n_h$ domine
+$n_h n_x + n_h$ et le ratio reste $4$ exactement.
+\end{corrige}
+
+% =========================================================
+\begin{exercise}[Vanishing / Exploding sur un RNN scalaire]\end{exercise}
+
+\begin{corrige}
+\textbf{(1)} \texttt{rnn\_scalar(w, T)} renvoie le tableau
+$(1, w, w^2, \dots, w^T)$.
+
+\textbf{(2)} Valeurs attendues :
+\begin{itemize}
+  \item $w = 0{.}9$ : $h_{100} = 0{.}9^{100} \approx 2{.}656 \cdot 10^{-5}$
+        (vanishing). En log, droite de pente $\log_{10}(0{.}9) \approx -0{.}046$ par pas.
+  \item $w = 1{.}0$ : $h_t = 1$ pour tout $t$ (cas critique).
+  \item $w = 1{.}1$ : $h_{100} = 1{.}1^{100} \approx 1{.}378 \cdot 10^{4}$
+        (exploding). En log, droite de pente $\log_{10}(1{.}1) \approx +0{.}041$.
+\end{itemize}
+La sensibilité à $w$ est extrême : un écart de $\pm 10\%$ par rapport à
+$1$ fait diverger ou s'éteindre l'état en $100$ pas.
+
+\textbf{(3)} La mise à jour proposée
+$h_t = h_{t-1} - 0{.}1\,(w h_{t-1}) = (1 - 0{.}1 w)\, h_{t-1}$
+correspond à une descente sur la \og{}fonction d'erreur\fg{}
+$\frac{1}{2}h^2$, avec un gradient amplifié par $w$.
+Avec $w = 1{.}1$, on a $1 - 0{.}1\cdot 1{.}1 = 0{.}89$, donc
+$h_t = 0{.}89^t \to 0$ : la trajectoire converge \emph{quand même}, mais
+en \og{}déformant\fg{} le pas effectif. Le clipping sur le gradient
+$g_t = w h_{t-1}$ (avec $\tau = 1$) sature les premiers pas
+($\abs{w h_0} = 1{.}1 > 1$), ce qui ralentit légèrement la descente :
+\[
+  \abs{h_{100}}_{\text{sans clip}} \approx 0{.}89^{100} \approx 8{.}69 \cdot 10^{-6},
+  \qquad
+  \abs{h_{100}}_{\text{avec clip}} \approx 8{.}79 \cdot 10^{-6}.
+\]
+\textbf{Lecture pédagogique.} Sur ce système \emph{stable} (pas effectif
+$< 1$), le clipping ne change presque rien. C'est sur les systèmes
+\emph{instables} (où le pas effectif voudrait dépasser $1$) que le
+clipping empêche réellement l'explosion : remplacer $-0{.}1\, g$ par
+$-2{.}0\, g$ donnerait $h_t = (1 - 2{.}0\cdot 1{.}1)\, h_{t-1} = -1{.}2\, h_{t-1}$
+et $h_t$ exploserait sans clipping ; avec clipping, l'amplitude des
+mises à jour est bornée et le système reste contrôlé.
+
+\textbf{(4)} Avec tanh, $\abs{h_t} \leq 1$ pour tout $t$ (saturation),
+donc $h_t$ ne diverge pas. En revanche,
+$\partial h_t / \partial h_{t-1} = (1 - \tnh^2(w h_{t-1})) \cdot w$.
+Quand $w h_{t-1}$ est grand, $1 - \tnh^2 \approx 0$ et le gradient
+\emph{s'écrase}. C'est exactement le phénomène de saturation qui
+provoque le vanishing dans un RNN profond avec tanh.
+\end{corrige}
+
+% =========================================================
+\begin{exercise}[Prédiction de série temporelle]\end{exercise}
+
+\begin{corrige}
+\textbf{(1)} On obtient $X$ de forme \texttt{(1980, 20, 1)} et
+$Y$ de forme \texttt{(1980,)}, puis split $80/20$.
+
+\textbf{(2)} Avec $n_x = 1$, $n_h = 32$, on a (pour la cellule seule) :
+\begin{itemize}
+  \item SimpleRNN : $32 \cdot (1 + 32 + 1) = 32 \cdot 34 = 1\,088$ params.
+  \item GRU \texttt{reset\_after=False} : $3 \cdot 1\,088 = 3\,264$ params.
+  \item LSTM : $4 \cdot 1\,088 = 4\,352$ params.
+\end{itemize}
+Auxquels s'ajoute la \texttt{Dense(1)} : $32 + 1 = 33$ params.
+Donc total : $1\,121$ / $3\,297$ / $4\,385$.
+
+\textbf{(3)} Voir \texttt{tp2\_ex3\_val\_loss.png} produit par
+\texttt{correction.py}. Sur cette tâche \og facile \fg{} (sinusoïde
+périodique), les 3 modèles convergent rapidement. Typiquement :
+$\text{val\_mse} \sim 10^{-2}$ après 20 epochs pour les trois, avec
+GRU et LSTM légèrement meilleurs et plus stables que SimpleRNN.
+
+\textbf{(4)} Voir \texttt{tp2\_ex3\_predictions.png}. Les 3 modèles
+suivent bien la sinusoïde. Différence visible : SimpleRNN a un léger
+\emph{lag} sur les zones bruitées, GRU/LSTM sont plus lisses.
+\end{corrige}
+
+% =========================================================
+\begin{exercise}[Classification many-to-one --- parité]\end{exercise}
+
+\begin{corrige}
+\textbf{(2)} Pour $n_x = 1$, $n_h = 16$ :
+\begin{itemize}
+  \item GRU : $3 \cdot 16 \cdot 18 = 864$ params.
+  \item LSTM : $4 \cdot 16 \cdot 18 = 1\,152$ params.
+\end{itemize}
+Plus la \texttt{Dense(1)} : $17$ params.
+
+\textbf{(3)} Résultats typiques après 30 epochs :
+\begin{itemize}
+  \item GRU : \texttt{val\_acc} $\approx 0{.}65$.
+  \item LSTM : \texttt{val\_acc} $\approx 0{.}80$.
+\end{itemize}
+La parité d'une séquence de longueur $50$ est une tâche \emph{très}
+difficile pour un RNN \emph{vanilla} : il faut maintenir un compteur
+exact modulo $2$ \emph{sur 50 pas}, c'est-à-dire transmettre $1$ bit
+d'information sans aucune corruption à travers la non-linéarité $\tnh$.
+Sans portes, le vanishing fait \og dériver \fg{} le compteur ; les
+LSTM, grâce à l'état $\vc$ additif, conservent mieux ce bit. Néanmoins,
+même eux saturent en pratique pour $T \geq 100$ : on bénéficie alors de
+représentations \emph{cumulatives positionnelles} (Transformers).
+\end{corrige}
+
+% =========================================================
+\begin{exercise}[Bonus : effet de la taille cachée]\end{exercise}
+
+\begin{corrige}
+Comportement attendu : \texttt{val\_loss} décroît avec $n_h$ pour les
+faibles valeurs (sous-capacité), atteint un plateau, puis stagne
+voire remonte légèrement (sur-paramétrisation $\to$ overfitting léger
+sur 20 epochs). Le \og sweet spot \fg{} se situe vers $n_h = 32$--$64$
+sur cette série.
+
+\noindent
+\begin{tabular}{ccccc}
+\toprule
+$n_h$ & SimpleRNN & GRU & LSTM & Coût (params) \\
+\midrule
+$8$   & élevé    & moyen   & moyen  & faible \\
+$16$  & moyen    & faible  & faible & faible \\
+$32$  & faible   & faible  & faible & moyen \\
+$64$  & faible   & faible  & faible & élevé \\
+$128$ & faible+  & faible+ & faible+ & très élevé \\
+\bottomrule
+\end{tabular}
+
+\medskip
+\noindent\emph{(Valeurs exactes calculées par \texttt{correction.py},
+exécuter l'exercice 5 pour le tableau chiffré.)}
+\end{corrige}
+
+\end{document}
