@@ -84,7 +84,7 @@ cd polycopie && pdflatex polycopie.tex && pdflatex polycopie.tex
 |---|-------|--------|
 | 1 | Repo + skeleton + préambules communs | ✅ |
 | 2 | Ch.1 — chapitre polycopié (Optimizers) | ✅ |
-| 3 | Ch.1 — slides | ⏳ |
+| 3 | Ch.1 — slides | ✅ |
 | 4 | Ch.1 — TP1 | ⏳ |
 | 5 | Ch.2 — chapitre polycopié (RNN/GRU/LSTM) | ⏳ |
 | 6 | Ch.2 — slides | ⏳ |
